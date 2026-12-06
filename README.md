@@ -13,6 +13,7 @@ The interface opens in dark mode by default. Use the sun/moon control in the nav
 - [Guida Utente in Italiano](USER_GUIDE_IT.md)
 - [Technical Specification, Security Audit & Operations Manual](TECHNICAL_GUIDE_AND_USER_MANUAL.md)
 - [Project & Verification Rules](GEMINI.md)
+- [Changelog](CHANGELOG.md)
 
 ---
 
@@ -55,6 +56,13 @@ cp .env.example .env && chmod 600 .env
 1. Always snapshot `./data/duospend.sqlite` (and `-wal`/`-shm` if container is running, or stop container cleanly first with `docker compose down`) before upgrading.
 2. To roll back code: check out the previous Git commit/tag (`git checkout <previous-commit-or-tag>`) and rebuild with `docker compose up -d --build`.
 3. To restore database state: stop the container (`docker compose down`), restore the backed-up `duospend.sqlite` with `1000:1000` ownership, and restart (`docker compose up -d`).
+
+---
+
+## CI & Dependency Updates
+
+- **CI Build Check (`.github/workflows/ci.yml`):** Runs automatically on every `pull_request` and `push` to `main` on `ubuntu-latest` with Node.js `22`, executing `npm ci` and `npm run build` (matching the production Docker build).
+- **Dependabot (`.github/dependabot.yml`):** Runs weekly every Monday at `08:00` (`Europe/Rome`), groups `npm` `minor` and `patch` updates into a single `safe-minor-and-patch` PR (`open-pull-requests-limit: 3`), and ignores `version-update:semver-major` updates.
 
 ---
 

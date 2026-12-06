@@ -195,6 +195,10 @@
      docker compose up -d
      ```
 
+### CI & Automated Dependency Maintenance
+- **GitHub Actions Build Check (`.github/workflows/ci.yml`)**: Runs the **CI Build Check** job on `ubuntu-latest` with Node.js `22` (`actions/checkout@v4`, `actions/setup-node@v4` with `npm` cache) on every `pull_request` and `push` to `main`, executing `npm ci` and `npm run build` to match the Docker build stage.
+- **Dependabot (`.github/dependabot.yml`)**: Schedules weekly `npm` dependency checks every Monday at `08:00` (`Europe/Rome`), groups all `minor` and `patch` updates into a single `safe-minor-and-patch` pull request (`open-pull-requests-limit: 3`), and ignores `version-update:semver-major` updates.
+
 ---
 
 ## 6. Residual Risks & Automated Test Coverage

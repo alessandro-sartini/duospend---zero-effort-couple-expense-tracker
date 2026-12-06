@@ -2,6 +2,12 @@
 
 Tutte le modifiche rilevanti a **DuoSpend** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [Unreleased]
+
+### Added
+- Configurazione Dependabot (`.github/dependabot.yml`) per aggiornamenti settimanali automatici delle dipendenze `npm` ogni lunedì alle `08:00` (`Europe/Rome`), raggruppati in un’unica PR (`safe-minor-and-patch`) per rilasci `minor` e `patch`, con limite di `3` PR aperte e blocco degli aggiornamenti `semver-major`.
+- Workflow GitHub Actions **CI Build Check** (`.github/workflows/ci.yml`) su `pull_request` e `push` verso `main` con Node.js `22` (`npm ci` e `npm run build`, allineato alla build Docker).
+
 ## [1.2.0] - 2026-11-26
 
 ### Added
