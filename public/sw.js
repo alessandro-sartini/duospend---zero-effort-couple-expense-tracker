@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duospend-shell-v10';
+const CACHE_NAME = 'duospend-shell-v11';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',

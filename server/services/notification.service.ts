@@ -497,30 +497,87 @@ async function persistIngestedExpenseIfNeeded(
   });
 }
 
+export function buildInvalidWebhookPayloadResult(): IngestNotificationResult {
+  return {
+    success: true,
+    isExpense: false,
+    persisted: false,
+    ignored: true,
+    reason: 'invalid_or_empty_webhook_payload',
+    modelUsed: 'filtro-deterministico-locale',
+    fallbackUsed: false,
+    deduplicated: false,
+  };
+}
+
 export async function ingestNotification(params: {
   notificationText: unknown;
   appName?: unknown;
   payer?: unknown;
   shouldPersist: boolean;
   eventId?: unknown;
+  isAuthenticatedWebhook?: boolean;
 }): Promise<IngestNotificationResult> {
   const {
-    notificationText,
+    notificationText: rawNotificationText,
     appName = 'App Bancaria / SMS',
-    payer = 'user',
+    payer: rawPayer,
     shouldPersist,
     eventId,
+    isAuthenticatedWebhook = false,
   } = params;
-  if (typeof notificationText !== 'string' || !notificationText.trim() || notificationText.length > 10_000) {
-    throw new HttpError(400, 'notificationText è obbligatorio.');
+  if (rawNotificationText === undefined || rawNotificationText === null) {
+    if (isAuthenticatedWebhook) {
+      console.warn('[notifications/ingest] Ignored missing authenticated webhook notificationText');
+      return buildInvalidWebhookPayloadResult();
+    }
+    throw new HttpError(400, 'notificationText mancante.');
   }
-  if (payer !== 'user' && payer !== 'partner') {
-    throw new HttpError(400, 'payer non valido.');
+  if (typeof rawNotificationText !== 'string') {
+    if (isAuthenticatedWebhook) {
+      console.warn('[notifications/ingest] Ignored non-string authenticated webhook notificationText');
+      return buildInvalidWebhookPayloadResult();
+    }
+    throw new HttpError(400, 'notificationText non è una stringa.');
+  }
+  const notificationText =
+    rawNotificationText.length > 10_000 ? rawNotificationText.slice(0, 10_000) : rawNotificationText;
+  if (!notificationText.trim()) {
+    if (isAuthenticatedWebhook) {
+      console.warn('[notifications/ingest] Ignored empty authenticated webhook notificationText');
+      return buildInvalidWebhookPayloadResult();
+    }
+    throw new HttpError(400, 'notificationText vuoto.');
+  }
+
+  let normalizedPayer: unknown;
+  if (rawPayer === undefined || rawPayer === null) {
+    normalizedPayer = 'user';
+  } else if (typeof rawPayer === 'string') {
+    const trimmedPayer = rawPayer.trim().toLowerCase();
+    normalizedPayer = trimmedPayer === '' ? 'user' : trimmedPayer;
+  } else {
+    normalizedPayer = rawPayer;
+  }
+  let payer: Payer;
+  if (normalizedPayer !== 'user' && normalizedPayer !== 'partner') {
+    if (isAuthenticatedWebhook) {
+      console.warn('[notifications/ingest] Invalid authenticated webhook payer; falling back to "user"');
+      payer = 'user';
+    } else {
+      throw new HttpError(400, 'payer non valido.');
+    }
+  } else {
+    payer = normalizedPayer;
   }
 
   const safeAppName = sanitizePlainText(appName, 60, 'App Bancaria / SMS');
   const safePromptText = sanitizePromptInput(notificationText, 8_000);
   if (!safePromptText) {
+    if (isAuthenticatedWebhook) {
+      console.warn('[notifications/ingest] Ignored sanitized-empty authenticated webhook notificationText');
+      return buildInvalidWebhookPayloadResult();
+    }
     throw new HttpError(400, 'notificationText non contiene testo valido.');
   }
   const textPreview = maskOtpDigitsForLog(safePromptText);

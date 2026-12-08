@@ -151,7 +151,62 @@ app.get('/api/health', (_req, res) => {
     uptime: Math.round(process.uptime()),
   });
 });
+export function parseTolerantNotificationJson(
+  rawBody: string
+): Record<string, unknown> | unknown[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) {
+      throw err;
+    }
+    const sanitized = rawBody
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ');
+    parsed = JSON.parse(sanitized);
+  }
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new SyntaxError('JSON body must be an object or array');
+  }
+  return stripDangerousKeys(parsed as Record<string, unknown> | unknown[]);
+}
+
+export const NOTIFICATION_INGEST_BODY_LIMIT = '32kb';
+
+export function parseTolerantNotificationBodyMiddleware(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void {
+  if (typeof req.body !== 'string') {
+    return next();
+  }
+  try {
+    req.body = parseTolerantNotificationJson(req.body);
+    return next();
+  } catch (err) {
+    if (err instanceof SyntaxError && hasValidWebhookSecret(req.get('x-duospend-secret'))) {
+      const contentType = req.get('content-type') || 'missing';
+      console.warn(
+        `[notifications/ingest-webhook-malformed] ${req.method} ${req.path} content-type="${contentType}" error="${err.message}"`
+      );
+      req.body = { __malformedWebhookPayload: true };
+      return next();
+    }
+    return next(err);
+  }
+}
+
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false }));
+app.post(
+  '/api/notifications/ingest',
+  express.text({
+    type: ['application/json', 'application/*+json'],
+    limit: NOTIFICATION_INGEST_BODY_LIMIT,
+  }),
+  parseTolerantNotificationBodyMiddleware
+);
 app.use(express.json({ limit: '15mb', strict: true }));
 app.use((req, _res, next) => {
   if (req.body && typeof req.body === 'object') {
@@ -184,8 +239,8 @@ app.use('/api', (_req, res) => {
 
 app.use(
   (
-    err: { type?: string; status?: number; statusCode?: number } | null,
-    _req: Request,
+    err: { type?: string; status?: number; statusCode?: number; message?: string } | null,
+    req: Request,
     res: Response,
     _next: NextFunction
   ) => {
@@ -193,6 +248,11 @@ app.use(
       return res.status(413).json({ error: 'Payload della richiesta troppo grande.' });
     }
     if (err instanceof SyntaxError || err?.type === 'entity.parse.failed') {
+      const contentType = req.get('content-type') || 'missing';
+      const errMessage = err?.message || 'unknown';
+      console.warn(
+        `[api-json-error] ${req.method} ${req.path} content-type="${contentType}" error="${errMessage}"`
+      );
       return res.status(400).json({ error: 'Corpo JSON della richiesta non valido.' });
     }
     console.error('[api-error]', err);

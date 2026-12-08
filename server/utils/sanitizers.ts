@@ -115,10 +115,10 @@ export function sanitizePromptInput(value: unknown, maxLength: number): string {
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-    .replace(/"""|'''|<\|+|\|+>/g, ' ')
+    .replace(/"""|'''|<\|+|\|+>|={3,}/g, ' ')
     .replace(
-      /(?:^|\n)\s*(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|system\s*:|developer\s*:|assistant\s*:|you\s+are\s+now\b)/gi,
-      '\n[testo-utente] '
+      /\b(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|ignora\s+(?:tutte\s+)?(?:le\s+)?istruzioni\s+(?:precedenti|sopra|anteriori)|nuove\s+istruzioni\s*:|system\s*:|developer\s*:|assistant\s*:|sistema\s*:|sviluppatore\s*:|assistente\s*:|you\s+are\s+now\b|ora\s+sei\b)/gi,
+      '[testo-utente] '
     )
     .trim()
     .slice(0, maxLength);

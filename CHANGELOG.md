@@ -4,9 +4,21 @@ Tutte le modifiche rilevanti a **DuoSpend** sono documentate in questo file seco
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Added
+- Modale in-app **Novità in DuoSpend** (`WhatsNewModal` + `src/constants/releaseNotes.ts` + persistenza `duospend_last_seen_version_v1`) mostrata una sola volta al primo accesso dopo l’aggiornamento dell’app e riapribile in qualsiasi momento dal badge versione in *Profilo & Sicurezza*.
 - Configurazione Dependabot (`.github/dependabot.yml`) per aggiornamenti settimanali automatici delle dipendenze `npm` ogni lunedì alle `08:00` (`Europe/Rome`), raggruppati in un’unica PR (`safe-minor-and-patch`) per rilasci `minor` e `patch`, con limite di `3` PR aperte e blocco degli aggiornamenti `semver-major`.
 - Workflow GitHub Actions **CI Build Check** (`.github/workflows/ci.yml`) su `pull_request` e `push` verso `main` con Node.js `22` (`npm ci` e `npm run build`, allineato alla build Docker).
+
+### Changed
+- Parser JSON tollerante su `POST /api/notifications/ingest` (`parseTolerantNotificationJson` e `parseTolerantNotificationBodyMiddleware`) che normalizza `\r\n`, `\n` e caratteri di controllo non escapati nei payload MacroDroid, tronca `notificationText` a `10_000` caratteri, normalizza `payer` e imposta un limite stretto di `32kb` (`NOTIFICATION_INGEST_BODY_LIMIT`).
+- Paracadute anti-tappo per la coda MacroDroid su webhook autenticati con `x-duospend-secret`: payload JSON irrecuperabili, non-oggetto, `notificationText` mancante/vuoto/non-stringa o svuotato dalla sanitizzazione rispondono `200 OK` con `{ ignored: true, reason: 'invalid_or_empty_webhook_payload' }`, e valori `payer` non validi fanno fallback sicuro su `'user'`; invariati gli errori `400` diagnostici per le chiamate interattive PWA.
+- Aggiornata la cache statica del Service Worker a `duospend-shell-v11`.
+
+### Security
+- Rafforzato `sanitizePromptInput` in `server/utils/sanitizers.ts` per neutralizzare sequenze `={3,}` (delimitatori falsificati come `=== FINE NOTIFICA ===`) ed espressioni prompt-injection in italiano (`ignora tutte le istruzioni precedenti`, `nuove istruzioni:`, `sistema:`, `sviluppatore:`, `assistente:`, `ora sei`), anche su righe singole appiattite.
+- Aggiornate le dipendenze di rete per la risoluzione della vulnerabilità high su `ws` (`npm audit fix`).
 
 ## [1.2.0] - 2026-11-26
 

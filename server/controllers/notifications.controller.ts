@@ -1,10 +1,33 @@
 import type { Request, Response } from 'express';
 import { hasValidWebhookSecret } from '../middleware/auth';
-import { ingestNotification, parseNotificationHistory } from '../services/notification.service';
+import {
+  buildInvalidWebhookPayloadResult,
+  ingestNotification,
+  parseNotificationHistory,
+} from '../services/notification.service';
 import { sendControllerError } from '../utils/http-error';
 
 export async function postIngestNotificationController(req: Request, res: Response) {
   try {
+    const isAuthenticatedWebhook = hasValidWebhookSecret(req.get('x-duospend-secret'));
+    const contentType = (req.get('content-type') || '').toLowerCase();
+    const hasObjectBody =
+      Boolean(req.body) && typeof req.body === 'object' && !Array.isArray(req.body);
+
+    if (
+      isAuthenticatedWebhook &&
+      (!hasObjectBody || req.body?.__malformedWebhookPayload === true)
+    ) {
+      console.warn(
+        '[notifications/ingest] Ignored malformed or non-object authenticated webhook payload'
+      );
+      return res.status(200).json(buildInvalidWebhookPayloadResult());
+    }
+
+    if (!isAuthenticatedWebhook && !hasObjectBody && !contentType.includes('application/json')) {
+      return res.status(400).json({ error: 'Content-Type application/json richiesto.' });
+    }
+
     const { notificationText, appName, payer, persist, eventId } = req.body ?? {};
     const isExplicitPreviewOnly =
       persist === false || persist === 'false' || persist === 0 || persist === '0';
@@ -15,7 +38,7 @@ export async function postIngestNotificationController(req: Request, res: Respon
         persist === 1 ||
         persist === '1' ||
         persist === undefined ||
-        hasValidWebhookSecret(req.get('x-duospend-secret')));
+        isAuthenticatedWebhook);
 
     const result = await ingestNotification({
       notificationText,
@@ -23,6 +46,7 @@ export async function postIngestNotificationController(req: Request, res: Respon
       payer,
       shouldPersist,
       eventId,
+      isAuthenticatedWebhook,
     });
     return res.json(result);
   } catch (error) {

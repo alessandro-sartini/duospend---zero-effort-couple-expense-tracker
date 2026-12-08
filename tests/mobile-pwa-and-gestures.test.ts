@@ -315,7 +315,7 @@ describe('Gesti swipe ibridi Android, menu ⋮, UndoToast e PWA', () => {
 
     it('preserva regole sicurezza Service Worker, zoom in index.html, updateViaCache e header server', () => {
       const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-      expect(swSource).toContain("const CACHE_NAME = 'duospend-shell-v10'");
+      expect(swSource).toContain("const CACHE_NAME = 'duospend-shell-v11'");
       expect(swSource).toContain("url.pathname.startsWith('/api/')");
       expect(swSource).toContain("url.pathname === '/manifest.webmanifest'");
       expect(swSource).toContain('!url.search');

@@ -17,6 +17,7 @@ interface SecurityModalProps {
   onOpenStartingPoint?: () => void;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
+  onOpenWhatsNew?: () => void;
 }
 
 export const SecurityModal: React.FC<SecurityModalProps> = ({
@@ -31,6 +32,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
   onOpenStartingPoint,
   canInstallPwa = false,
   onInstallPwa,
+  onOpenWhatsNew,
 }) => {
   const [userName, setUserName] = useState(profile.userName || 'Partner 1');
   const [partnerName, setPartnerName] = useState(profile.partnerName || 'Partner 2');
@@ -393,7 +395,20 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
             ) : (
               <span className="text-stone-400">
                 Le modifiche saranno sincronizzate con il server ·{' '}
-                <span className="font-mono text-stone-500">{formatAppVersionLabel()}</span>
+                {onOpenWhatsNew ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenWhatsNew();
+                    }}
+                    className="font-mono text-stone-600 hover:text-orange-600 underline decoration-dotted underline-offset-2 cursor-pointer"
+                  >
+                    {formatAppVersionLabel()} · Novità
+                  </button>
+                ) : (
+                  <span className="font-mono text-stone-500">{formatAppVersionLabel()}</span>
+                )}
               </span>
             )}
             <button

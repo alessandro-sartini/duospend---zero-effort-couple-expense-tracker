@@ -40,6 +40,7 @@ const STORAGE_KEYS = {
   GMAIL_RECURRING_RULES: 'duospend_gmail_recurring_rules_v1',
   GMAIL_SCAN_STATE: 'duospend_gmail_scan_state_v1',
   GMAIL_STALE_DISMISSED: 'duospend_gmail_stale_dismissed_v1',
+  LAST_SEEN_VERSION: 'duospend_last_seen_version_v1',
   DIRTY_SYNC: 'duospend_dirty_sync_v1',
   OCR_DRAFT: 'duospend_ocr_draft_v1',
   GMAIL_DRAFT: 'duospend_gmail_draft_v1',
@@ -288,6 +289,30 @@ export const saveDismissedGmailStaleKey = (key: string | null): void => {
       return;
     }
     safeSetLocalStorageItem(STORAGE_KEYS.GMAIL_STALE_DISMISSED, key);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+export const loadLastSeenAppVersion = (): string | null => {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(STORAGE_KEYS.LAST_SEEN_VERSION);
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveLastSeenAppVersion = (version: string): void => {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const clean = version.trim();
+    if (!clean) {
+      localStorage.removeItem(STORAGE_KEYS.LAST_SEEN_VERSION);
+      return;
+    }
+    safeSetLocalStorageItem(STORAGE_KEYS.LAST_SEEN_VERSION, clean);
   } catch {
     // Ignore storage errors
   }

@@ -60,6 +60,9 @@ import {
   normalizeNotificationExpense,
   resetNotificationIdempotencyCacheForTests,
 } from '../server/services/notification.service';
+import { postIngestNotificationController } from '../server/controllers/notifications.controller';
+import { HttpError } from '../server/utils/http-error';
+import type { Request, Response } from 'express';
 
 describe('Parser locali di fallback (Notifiche, Gmail, OCR)', () => {
   describe('Notifiche singole (parseNotificationHeuristically)', () => {
@@ -738,6 +741,98 @@ describe('Parser locali di fallback (Notifiche, Gmail, OCR)', () => {
       expect(walletFollowUp.reconciled).toBe(true);
       expect(walletFollowUp.deduplicated).toBe(true);
       expect(notificationInMemoryDb.expenses).toHaveLength(1);
+    });
+
+    it('restituisce HttpError 400 diagnostici per notificationText mancante, non-stringa o vuoto', async () => {
+      await expect(
+        ingestNotification({ notificationText: undefined, shouldPersist: false })
+      ).rejects.toMatchObject({ status: 400, message: 'notificationText mancante.' });
+
+      await expect(
+        ingestNotification({ notificationText: null, shouldPersist: false })
+      ).rejects.toMatchObject({ status: 400, message: 'notificationText mancante.' });
+
+      await expect(
+        ingestNotification({ notificationText: 123, shouldPersist: false })
+      ).rejects.toMatchObject({ status: 400, message: 'notificationText non è una stringa.' });
+
+      await expect(
+        ingestNotification({ notificationText: '   \n\t  ', shouldPersist: false })
+      ).rejects.toMatchObject({ status: 400, message: 'notificationText vuoto.' });
+    });
+
+    it('tronca notificationText oltre 10.000 caratteri invece di lanciare 400', async () => {
+      const longSuffix = 'x'.repeat(10_500);
+      const result = await ingestNotification({
+        notificationText: `Google Pay: Pagamento di 12,50 EUR presso Bar Roma ${longSuffix}`,
+        appName: 'Google Pay',
+        payer: 'user',
+        shouldPersist: false,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.isExpense).toBe(true);
+      expect(result.expense?.amount).toBe(12.5);
+    });
+
+    it('normalizza payer (undefined, null, "", trim/lowercase) e rifiuta valori non validi', async () => {
+      for (const validPayer of [undefined, null, '', '   ', ' USER ', 'user']) {
+        resetNotificationIdempotencyCacheForTests();
+        const res = await ingestNotification({
+          notificationText: 'Google Pay: Pagamento di 7,00 EUR presso Bar Roma',
+          appName: 'Google Pay',
+          payer: validPayer,
+          shouldPersist: false,
+        });
+        expect(res.expense?.payer).toBe('user');
+      }
+
+      resetNotificationIdempotencyCacheForTests();
+      const partnerRes = await ingestNotification({
+        notificationText: 'Google Pay: Pagamento di 7,00 EUR presso Bar Roma',
+        appName: 'Google Pay',
+        payer: '  Partner  ',
+        shouldPersist: false,
+      });
+      expect(partnerRes.expense?.payer).toBe('partner');
+
+      await expect(
+        ingestNotification({
+          notificationText: 'Google Pay: Pagamento di 7,00 EUR presso Bar Roma',
+          payer: 'guest',
+          shouldPersist: false,
+        })
+      ).rejects.toBeInstanceOf(HttpError);
+      await expect(
+        ingestNotification({
+          notificationText: 'Google Pay: Pagamento di 7,00 EUR presso Bar Roma',
+          payer: 'guest',
+          shouldPersist: false,
+        })
+      ).rejects.toMatchObject({ status: 400, message: 'payer non valido.' });
+    });
+
+    it('postIngestNotificationController restituisce 400 esplicito se body assente/non-oggetto e Content-Type non JSON', async () => {
+      const jsonMock = vi.fn();
+      const statusMock = vi.fn(() => ({ json: jsonMock }));
+      const makeReq = (body: unknown, contentType?: string) =>
+        ({
+          body,
+          get: (name: string) =>
+            name.toLowerCase() === 'content-type' ? contentType : undefined,
+        }) as unknown as Request;
+      const makeRes = () => ({ status: statusMock, json: jsonMock }) as unknown as Response;
+
+      await postIngestNotificationController(makeReq(undefined, 'text/plain'), makeRes());
+      expect(statusMock).toHaveBeenCalledWith(400);
+      expect(jsonMock).toHaveBeenCalledWith({ error: 'Content-Type application/json richiesto.' });
+
+      statusMock.mockClear();
+      jsonMock.mockClear();
+
+      await postIngestNotificationController(makeReq(['not-an-object'], undefined), makeRes());
+      expect(statusMock).toHaveBeenCalledWith(400);
+      expect(jsonMock).toHaveBeenCalledWith({ error: 'Content-Type application/json richiesto.' });
     });
   });
 });

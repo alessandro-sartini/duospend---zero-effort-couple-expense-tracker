@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { DashboardOverview } from './components/DashboardOverview';
@@ -14,9 +14,13 @@ import {
   loadDismissedGmailStaleKey,
   loadGmailDraft,
   loadGmailScanState,
+  loadLastSeenAppVersion,
   loadOcrDraft,
   saveDismissedGmailStaleKey,
+  saveLastSeenAppVersion,
 } from './services/storage';
+import { APP_VERSION } from './services/version';
+import { shouldShowWhatsNewModal } from './constants/releaseNotes';
 import { getAuthConfig } from './services/auth';
 import { FullScreenLoader } from './components/ui/Loader';
 import { useDuoSpendData } from './hooks/useDuoSpendData';
@@ -84,6 +88,11 @@ const RecurringExpensesModal = lazy(() =>
     default: m.RecurringExpensesModal,
   }))
 );
+const WhatsNewModal = lazy(() =>
+  import('./components/ui/WhatsNewModal').then((m) => ({
+    default: m.WhatsNewModal,
+  }))
+);
 
 const TAB_TO_PATH: Record<string, string> = {
   dashboard: '/',
@@ -136,6 +145,8 @@ export default function App() {
   const [isTripsModalOpen, setIsTripsModalOpen] = useState(false);
   const [isRecurringModalOpen, setIsRecurringModalOpen] = useState(false);
   const [isDevModalOpen, setIsDevModalOpen] = useState(false);
+  const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
+  const hasCheckedWhatsNewRef = useRef(false);
   const [isDevConsoleEnabled, setIsDevConsoleEnabled] = useState<boolean>(import.meta.env.DEV);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [onlyZeroAmountFilter, setOnlyZeroAmountFilter] = useState(false);
@@ -338,6 +349,19 @@ export default function App() {
   }, [isVaultUnlocked]);
 
   useEffect(() => {
+    if (!isVaultUnlocked || hasCheckedWhatsNewRef.current) return;
+    if (sharedNotificationText || pendingShortcutAction) return;
+    hasCheckedWhatsNewRef.current = true;
+    if (shouldShowWhatsNewModal(APP_VERSION, loadLastSeenAppVersion())) {
+      setIsWhatsNewOpen(true);
+    }
+  }, [isVaultUnlocked, sharedNotificationText, pendingShortcutAction]);
+
+  const handleCloseWhatsNew = useCallback(() => {
+    saveLastSeenAppVersion(APP_VERSION);
+    setIsWhatsNewOpen(false);
+  }, []);
+  useEffect(() => {
     if (!isVaultUnlocked || !pendingShortcutAction) return;
     if (pendingShortcutAction === 'add-expense') {
       setEditingExpense(null);
@@ -436,7 +460,8 @@ export default function App() {
     isStartingPointOpen ||
     isTripsModalOpen ||
     isRecurringModalOpen ||
-    isDevModalOpen;
+    isDevModalOpen ||
+    isWhatsNewOpen;
 
   useWakeLock(gmailBgState.isSyncing || receiptBgState.isAnalyzing);
 
@@ -796,6 +821,7 @@ export default function App() {
             onOpenStartingPoint={() => setIsStartingPointOpen(true)}
             canInstallPwa={Boolean(installPromptEvent)}
             onInstallPwa={handleInstallPwa}
+            onOpenWhatsNew={() => setIsWhatsNewOpen(true)}
           />
         )}
 
@@ -852,6 +878,10 @@ export default function App() {
             onRefreshData={handleRefreshData}
             onSaveExpense={(expense) => handleSaveExpense(expense)}
           />
+        )}
+
+        {isWhatsNewOpen && (
+          <WhatsNewModal isOpen={isWhatsNewOpen} onClose={handleCloseWhatsNew} />
         )}
       </Suspense>
 
