@@ -1,4 +1,5 @@
 import type { Expense, Settlement } from '../types';
+import { isForOthersExpense } from './reimbursement';
 
 /**
  * Calculates net balance between Partner 1 (user) and Partner 2 (partner).
@@ -22,6 +23,10 @@ export const computeSettlementBalance = (
   let netBalance = 0; // relative to user (+ means user is owed, - means user owes)
 
   for (const exp of expenses) {
+    if (isForOthersExpense(exp)) {
+      continue;
+    }
+
     if (exp.payer === 'user') {
       userTotalPaid += exp.amount;
     } else {

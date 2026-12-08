@@ -373,4 +373,77 @@ describe('analytics-math (motore calcoli dashboard DuoSpend)', () => {
     expect(octClosed.currentTotal).toBe(310);
     expect(octClosed.projectedEndOfMonth).toBe(310);
   });
+
+  it('esclude le spese for_others dai report di coppia (all/shared/personal) e le isola solo con splitFilter=for_others', () => {
+    const expenses: Expense[] = [
+      makeExpense({ id: 'c1', date: '2026-10-10', amount: 100, payer: 'user', splitType: '50_50' }),
+      makeExpense({ id: 'c2', date: '2026-11-10', amount: 200, payer: 'partner', splitType: '100_partner' }),
+      makeExpense({
+        id: 'o1',
+        date: '2026-11-12',
+        amount: 999,
+        payer: 'user',
+        splitType: 'for_others',
+        forWhom: 'Mamma',
+        reimbursementStatus: 'pending',
+      }),
+      makeExpense({
+        id: 'o2',
+        date: '2026-10-15',
+        amount: 150,
+        payer: 'user',
+        splitType: 'for_others',
+        forWhom: 'Marco',
+        reimbursementStatus: 'reimbursed',
+        reimbursedAmount: 150,
+      }),
+    ];
+
+    expect(
+      filterExpenses(expenses, { timeframe: 'all', splitFilter: 'all' }, NOV_20).map((e) => e.id)
+    ).toEqual(['c1', 'c2']);
+    expect(
+      filterExpenses(expenses, { timeframe: 'all', splitFilter: 'shared' }, NOV_20).map((e) => e.id)
+    ).toEqual(['c1']);
+    expect(
+      filterExpenses(expenses, { timeframe: 'all', splitFilter: 'personal' }, NOV_20).map((e) => e.id)
+    ).toEqual(['c2']);
+    expect(
+      filterExpenses(expenses, { timeframe: 'all', splitFilter: 'for_others' }, NOV_20).map((e) => e.id)
+    ).toEqual(['o1', 'o2']);
+
+    const burn = computeMonthlyBurnRate(expenses, 2800, 'all', NOV_20);
+    expect(burn.currentTotal).toBe(200);
+
+    const cmp = getPreviousPeriodComparison(
+      expenses,
+      { timeframe: 'month', splitFilter: 'all' },
+      NOV_20
+    );
+    expect(cmp.previousTotal).toBe(100);
+    expect(cmp.deltaPercent).toBe(100);
+
+    const series = computeMonthlyTrendSeries(
+      expenses,
+      { timeframe: 'month', splitFilter: 'all', payerFilter: 'all' },
+      ['Spesa'],
+      NOV_20
+    );
+    const novPoint = series.find((p) => p.ym === '2026-11');
+    expect(novPoint?.total).toBe(200);
+
+    const timeline = computeNetBalanceTimeline(
+      expenses,
+      [],
+      { userName: 'A', partnerName: 'B' },
+      'all',
+      NOV_20
+    );
+    expect(timeline.some((pt) => pt.id === 'exp-o1' || pt.id === 'exp-o2')).toBe(false);
+
+    const partnerComp = computeMonthlyPartnerComparison(expenses, '6m', NOV_20);
+    const novPartner = partnerComp.find((p) => p.ym === '2026-11');
+    expect(novPartner?.userPaid).toBe(0);
+    expect(novPartner?.partnerPaid).toBe(200);
+  });
 });

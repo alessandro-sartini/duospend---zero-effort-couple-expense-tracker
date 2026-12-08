@@ -522,4 +522,46 @@ describe('Motore di riconciliazione multi-canale, quarantena 0 €, Vacanze e Ri
     expect(afterAfternoonCoffee.mergedCount).toBe(0);
     expect(afterAfternoonCoffee.expenses).toHaveLength(2);
   });
+
+  it('computeTripSummary esclude le spese for_others dal totale e dal saldo del viaggio', () => {
+    const trip: TripProject = {
+      id: 'trip-1',
+      name: 'Weekend Roma',
+      startDate: '2026-11-01',
+      isActive: true,
+    };
+    const expenses: Expense[] = [
+      {
+        id: 't1',
+        title: 'Hotel',
+        amount: 200,
+        currency: 'EUR',
+        date: '2026-11-02',
+        category: 'Viaggi',
+        payer: 'user',
+        splitType: '50_50',
+        source: 'manual',
+        tripId: 'trip-1',
+      },
+      {
+        id: 't2',
+        title: 'Biglietto per amico',
+        amount: 120,
+        currency: 'EUR',
+        date: '2026-11-02',
+        category: 'Viaggi',
+        payer: 'user',
+        splitType: 'for_others',
+        forWhom: 'Luca',
+        reimbursementStatus: 'pending',
+        source: 'manual',
+        tripId: 'trip-1',
+      },
+    ];
+
+    const summary = computeTripSummary(trip, expenses);
+    expect(summary.expenseCount).toBe(1);
+    expect(summary.totalSpend).toBe(200);
+    expect(summary.netBalance).toBe(100);
+  });
 });

@@ -28,7 +28,7 @@ export const CHALLENGE_CALCULATION_POLICY: SavingsChallengesCalculationPolicy = 
   splitPolicy:
     'Configurabile per sfida: tutte le spese della coppia nella categoria (default) oppure solo spese condivise (50/50 o % personalizzata).',
   excludedItemsPolicy:
-    'Escluse spese cancellate, in quarantena 0 €, importi negativi o rimborsi, spese future rispetto alla timezone della sfida e pareggi (settlement).',
+    'Escluse spese cancellate, in quarantena 0 €, spese per altri, importi negativi o rimborsi, spese future rispetto alla timezone della sfida e pareggi (settlement).',
   virtualTransferPolicy:
     'Il risparmio è esclusivamente virtuale: nessun conto bancario viene modificato e il contributo aggiorna la Vision Board solo dopo conferma esplicita (reversibile).',
 };
@@ -223,6 +223,7 @@ export function computeChallengeCalculation(input: {
   let futureExpenseCount = 0;
   let futureScheduledCents = 0;
   let personalExcludedCount = 0;
+  let forOthersExcludedCount = 0;
   let sharedSpendCents = 0;
   let personalSpendCents = 0;
 
@@ -252,6 +253,12 @@ export function computeChallengeCalculation(input: {
 
     if (exp.amount === 0 || exp.reconciliationStatus === 'zero_quarantine') {
       zeroOrQuarantineCount += 1;
+      bucket.excludedCount += 1;
+      continue;
+    }
+
+    if (exp.splitType === 'for_others') {
+      forOthersExcludedCount += 1;
       bucket.excludedCount += 1;
       continue;
     }
@@ -502,6 +509,7 @@ export function computeChallengeCalculation(input: {
     futureExpenseCount,
     futureScheduledTotal: fromCents(futureScheduledCents),
     personalExcludedCount,
+    forOthersExcludedCount,
     settlementsAlwaysExcluded: true,
   };
 
@@ -590,6 +598,7 @@ export function estimateChallengeSetup(input: {
     if (!categorySetLower.has((exp.category || '').trim().toLowerCase())) continue;
     if (!Number.isFinite(exp.amount) || exp.amount <= 0) continue;
     if (exp.reconciliationStatus === 'zero_quarantine') continue;
+    if (exp.splitType === 'for_others') continue;
     if (splitScope === 'shared_only' && !isSharedSplit(exp.splitType)) continue;
 
     const cleanDate = typeof exp.date === 'string' ? exp.date.trim().slice(0, 10) : '';

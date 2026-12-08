@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Calendar, Check, Download, Flag, Lock, Mail, ShieldCheck, Smartphone, Sparkles, Terminal, UserCheck, Users, Wallet } from 'lucide-react';
+import { Calendar, Check, Download, Flag, Lock, Mail, Plus, ShieldCheck, Smartphone, Sparkles, Terminal, UserCheck, Users, Wallet, X } from 'lucide-react';
+import {
+  dedupeTrustedContacts,
+  MIN_CONTACT_NAME_LENGTH,
+  normalizeTrustedContactName,
+} from '../services/reimbursement';
 import { deriveNameFromEmail } from '../services/storage';
 import { formatAppVersionLabel } from '../services/version';
 import { CoupleProfile } from '../types';
@@ -39,6 +44,10 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
   const [monthlyBudget, setMonthlyBudget] = useState(String(profile.monthlyBudget || 2800));
   const [partnerEmail, setPartnerEmail] = useState(profile.partnerEmail || '');
   const [trackingStartDate, setTrackingStartDate] = useState(profile.trackingStartDate || '');
+  const [trustedContacts, setTrustedContacts] = useState<string[]>(
+    profile.trustedContacts ?? []
+  );
+  const [newTrustedContact, setNewTrustedContact] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   const isOwner =
@@ -53,6 +62,8 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
     setMonthlyBudget(String(profile.monthlyBudget || 2800));
     setPartnerEmail(profile.partnerEmail || '');
     setTrackingStartDate(profile.trackingStartDate || '');
+    setTrustedContacts(profile.trustedContacts ?? []);
+    setNewTrustedContact('');
     setSavedSuccess(false);
   }, [
     isOpen,
@@ -61,6 +72,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
     profile.monthlyBudget,
     profile.partnerEmail,
     profile.trackingStartDate,
+    profile.trustedContacts,
   ]);
 
   const handleUseEmailNames = () => {
@@ -85,6 +97,13 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
     };
   }, []);
 
+  const handleAddTrustedContactInput = () => {
+    const clean = normalizeTrustedContactName(newTrustedContact);
+    if (clean.length < MIN_CONTACT_NAME_LENGTH) return;
+    setTrustedContacts((current) => dedupeTrustedContacts([...current, clean]));
+    setNewTrustedContact('');
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const parsedBudget = Number(monthlyBudget.replace(',', '.'));
@@ -93,11 +112,18 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
         ? Math.round(parsedBudget * 100) / 100
         : profile.monthlyBudget;
 
+    const mergedContacts = dedupeTrustedContacts([...trustedContacts, newTrustedContact]);
+    if (normalizeTrustedContactName(newTrustedContact).length >= MIN_CONTACT_NAME_LENGTH) {
+      setTrustedContacts(mergedContacts);
+      setNewTrustedContact('');
+    }
+
     onUpdateProfile({
       userName: userName.trim().slice(0, 100) || 'Partner 1',
       partnerName: partnerName.trim().slice(0, 100) || 'Partner 2',
       monthlyBudget: validBudget,
       trackingStartDate: trackingStartDate.trim() ? trackingStartDate.trim() : undefined,
+      trustedContacts: mergedContacts,
       ...(isOwner ? { partnerEmail: partnerEmail.trim().toLowerCase().slice(0, 254) } : {}),
     });
     setSavedSuccess(true);
@@ -320,6 +346,68 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
             </div>
             <span className="text-[10px] text-stone-500 mt-1 block">
               Solo il titolare può modificare l’account partner autorizzato sul server.
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="security-trusted-contact" className="font-bold text-stone-700 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-orange-600" />
+              Cerchia fidata (Spese per altri)
+            </label>
+
+            {trustedContacts.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {trustedContacts.map((contact) => (
+                  <span
+                    key={contact}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700"
+                  >
+                    <span>{contact}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTrustedContacts((current) =>
+                          current.filter((c) => c.toLowerCase() !== contact.toLowerCase())
+                        )
+                      }
+                      aria-label={`Rimuovi ${contact}`}
+                      className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <input
+                id="security-trusted-contact"
+                type="text"
+                maxLength={60}
+                value={newTrustedContact}
+                onChange={(e) => setNewTrustedContact(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddTrustedContactInput();
+                  }
+                }}
+                placeholder="Es. Mamma, Papà, Marco..."
+                className="ds-input flex-1 px-3 py-2 text-xs min-h-10"
+              />
+              <button
+                type="button"
+                onClick={handleAddTrustedContactInput}
+                disabled={newTrustedContact.trim().length < 2}
+                className="ds-btn-secondary min-h-10 px-3 text-xs shrink-0 disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Aggiungi</span>
+              </button>
+            </div>
+            <span className="text-[10px] text-stone-500 block">
+              Persone a cui anticipi spesso spese. Rimuovere un nome non modifica lo storico esistente.
             </span>
           </div>
 

@@ -114,4 +114,46 @@ describe('computeSettlementBalance (calcolo dei pareggi)', () => {
     // 100.33 / 2 = 50.165; 50.165 - 30 + 5 = 25.165 -> rounded 25.17
     expect(summary.netBalance).toBe(25.17);
   });
+
+  it('esclude completamente le spese for_others (in attesa, parziali e restituite) da saldo e totali di coppia', () => {
+    const expenses: Expense[] = [
+      makeExpense({ id: 'e-couple', amount: 100, payer: 'user', splitType: '50_50' }),
+      makeExpense({
+        id: 'e-mom-pending',
+        amount: 999,
+        payer: 'user',
+        splitType: 'for_others',
+        forWhom: 'Mamma',
+        reimbursementStatus: 'pending',
+      }),
+      makeExpense({
+        id: 'e-dad-partial',
+        amount: 300,
+        payer: 'partner',
+        splitType: 'for_others',
+        forWhom: 'Papà',
+        reimbursementStatus: 'partial',
+        reimbursedAmount: 100,
+      }),
+      makeExpense({
+        id: 'e-friend-done',
+        amount: 80,
+        payer: 'user',
+        splitType: 'for_others',
+        forWhom: 'Marco',
+        reimbursementStatus: 'reimbursed',
+        reimbursedAmount: 80,
+      }),
+    ];
+
+    const summary = computeSettlementBalance(expenses, []);
+    expect(summary).toEqual({
+      netBalance: 50,
+      userTotalPaid: 100,
+      partnerTotalPaid: 0,
+      totalSharedSpend: 100,
+      userSharedShare: 50,
+      partnerSharedShare: 50,
+    });
+  });
 });

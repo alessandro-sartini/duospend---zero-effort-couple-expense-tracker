@@ -16,6 +16,7 @@ const SPLIT_FILTERS: Array<{ id: SplitFilter; label: string }> = [
   { id: 'all', label: 'Tutte' },
   { id: 'shared', label: 'Condivise' },
   { id: 'personal', label: 'Personali' },
+  { id: 'for_others', label: 'Per altri' },
 ];
 
 const MONTH_OPTIONS = [
@@ -221,7 +222,7 @@ export const AnalyticsFilterBar: React.FC<AnalyticsFilterBarProps> = ({
         <FilterSegment
           title="Natura Spesa"
           ariaLabel="Filtra per natura della spesa"
-          gridColsClass="grid-cols-3"
+          gridColsClass="grid-cols-2 sm:grid-cols-4"
           buttonPaddingClass="px-2"
           value={splitFilter}
           onSelect={onSelectSplitFilter}

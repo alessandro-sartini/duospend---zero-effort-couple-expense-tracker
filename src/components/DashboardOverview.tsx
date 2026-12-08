@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Calendar, ChevronLeft, ChevronRight, Edit3, Flag, Plane, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowRight, Calendar, ChevronLeft, ChevronRight, Edit3, Flag, Plane, RefreshCw, RotateCcw, Trash2, Users } from 'lucide-react';
 import {
   formatCompactSplitLabel,
   formatCurrency,
@@ -17,6 +17,11 @@ import {
   type SplitFilter,
 } from '../services/analytics-math';
 import type { TripSummary } from '../services/reconciliation';
+import {
+  filterCoupleExpenses,
+  isForOthersExpense,
+  summarizeForOthersExpenses,
+} from '../services/reimbursement';
 import { CoupleProfile, Expense } from '../types';
 import type { SwipeOpenSide } from '../utils/swipeGestures';
 import { BurnRateAreaChart } from './charts/BurnRateAreaChart';
@@ -31,6 +36,7 @@ import {
 import { BalanceHeroCard } from './dashboard/BalanceHeroCard';
 import { CategoryBadge } from './ui/CategoryBadge';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { ReimbursementBadge } from './ui/ReimbursementBadge';
 import { RowActionMenu } from './ui/RowActionMenu';
 import { SourceBadge } from './ui/SourceBadge';
 import { SwipeableActionRow } from './ui/SwipeableActionRow';
@@ -51,6 +57,7 @@ interface DashboardOverviewProps {
   onOpenStartingPoint?: () => void;
   onOpenSettlement: () => void;
   onOpenSecurityModal?: () => void;
+  onOpenPendingReimbursements?: () => void;
   onNavigateTab: (tab: string) => void;
   onSelectExpense: (expense: Expense) => void;
   onDeleteExpense?: (id: string) => void;
@@ -93,6 +100,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   onOpenStartingPoint,
   onOpenSettlement,
   onOpenSecurityModal,
+  onOpenPendingReimbursements,
   onNavigateTab,
   onSelectExpense,
   onDeleteExpense,
@@ -161,6 +169,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     let total = 0;
 
     for (const exp of expenses) {
+      if (isForOthersExpense(exp)) continue;
       if (splitFilter === 'shared' && !isSharedExpense(exp)) continue;
       if (splitFilter === 'personal' && isSharedExpense(exp)) continue;
       const parts = parseIsoDateParts(exp.date);
@@ -208,6 +217,16 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     setSelectedMonth(nextDate.getMonth() + 1);
     setSelectedMonthCategory(null);
   };
+
+  const coupleExpensesCount = useMemo(
+    () => filterCoupleExpenses(expenses).length,
+    [expenses]
+  );
+
+  const forOthersSummary = useMemo(
+    () => summarizeForOthersExpenses(expenses),
+    [expenses]
+  );
 
   const recentExpenses = useMemo(
     () =>
@@ -292,11 +311,48 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         totalSharedSpend={totalSharedSpend}
         userTotalPaid={userTotalPaid}
         partnerTotalPaid={partnerTotalPaid}
-        expensesCount={expenses.length}
+        expensesCount={coupleExpensesCount}
         variant="dashboard"
         onOpenSettlement={onOpenSettlement}
         onNavigateToSettlement={() => onNavigateTab('settlement')}
       />
+
+      {forOthersSummary.openCount > 0 && (
+        <div className="ds-card p-3.5 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="h-9 w-9 rounded-xl bg-amber-500/12 border border-amber-500/25 text-amber-700 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold text-stone-900">
+                Anticipi per altri da incassare:{' '}
+                <span className="font-mono text-amber-700">
+                  {formatCurrency(forOthersSummary.totalRemaining, profile.currency)}
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-500 mt-0.5 truncate">
+                {forOthersSummary.byPerson
+                  .filter((p) => p.remaining > 0)
+                  .slice(0, 3)
+                  .map((p) => `${p.name} ${formatCurrency(p.remaining, profile.currency)}`)
+                  .join(' · ')}{' '}
+                · Esclusi da budget e saldo
+              </p>
+            </div>
+          </div>
+
+          {onOpenPendingReimbursements && (
+            <button
+              type="button"
+              onClick={onOpenPendingReimbursements}
+              className="ds-btn-secondary min-h-10 px-3.5 py-2 text-xs shrink-0 self-start sm:self-auto"
+            >
+              <span>Vedi ({forOthersSummary.openCount})</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Indicatore Punto Zero (visibile solo se impostato dalle Impostazioni) */}
       {profile.trackingStartDate && (
@@ -694,7 +750,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                         </span>
                       </div>
 
-                      {exp.source !== 'manual' && <SourceBadge source={exp.source} compact />}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <ReimbursementBadge expense={exp} compact />
+                        {exp.source !== 'manual' && <SourceBadge source={exp.source} compact />}
+                      </div>
                     </div>
                   </div>
                 </div>

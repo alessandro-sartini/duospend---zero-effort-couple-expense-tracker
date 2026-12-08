@@ -1,4 +1,5 @@
 import { computeSettlementBalance } from './settlement-math';
+import { isForOthersExpense } from './reimbursement';
 import type {
   Expense,
   ExpenseSource,
@@ -798,7 +799,10 @@ export interface TripSummary {
 
 export function computeTripSummary(trip: TripProject, allExpenses: Expense[]): TripSummary {
   const tripExpenses = allExpenses.filter(
-    (exp) => exp.tripId === trip.id && exp.reconciliationStatus !== 'zero_quarantine'
+    (exp) =>
+      exp.tripId === trip.id &&
+      exp.reconciliationStatus !== 'zero_quarantine' &&
+      !isForOthersExpense(exp)
   );
   const balance = computeSettlementBalance(tripExpenses, []);
   const byCat = new Map<string, number>();

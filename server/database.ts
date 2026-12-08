@@ -550,7 +550,11 @@ function initializeSchema(db: DatabaseSync): void {
       reconciliation_status TEXT,
       duplicate_candidate_id TEXT,
       linked_sources_json TEXT,
-      linked_references_json TEXT
+      linked_references_json TEXT,
+      for_whom TEXT,
+      reimbursement_status TEXT,
+      reimbursed_amount REAL,
+      reimbursed_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses (date DESC);
     CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses (category);
@@ -621,6 +625,7 @@ function initializeSchema(db: DatabaseSync): void {
       category_budgets_json TEXT,
       custom_categories_json TEXT,
       hidden_categories_json TEXT,
+      trusted_contacts_json TEXT,
       tracking_start_date TEXT,
       gmail_scan_state_json TEXT,
       last_updated TEXT NOT NULL
@@ -773,6 +778,18 @@ function initializeSchema(db: DatabaseSync): void {
   if (!expenseColNames.has('linked_references_json')) {
     db.exec('ALTER TABLE expenses ADD COLUMN linked_references_json TEXT');
   }
+  if (!expenseColNames.has('for_whom')) {
+    db.exec('ALTER TABLE expenses ADD COLUMN for_whom TEXT');
+  }
+  if (!expenseColNames.has('reimbursement_status')) {
+    db.exec('ALTER TABLE expenses ADD COLUMN reimbursement_status TEXT');
+  }
+  if (!expenseColNames.has('reimbursed_amount')) {
+    db.exec('ALTER TABLE expenses ADD COLUMN reimbursed_amount REAL');
+  }
+  if (!expenseColNames.has('reimbursed_at')) {
+    db.exec('ALTER TABLE expenses ADD COLUMN reimbursed_at TEXT');
+  }
 
   const profileCols = db.prepare('PRAGMA table_info(profile)').all() as Array<{ name?: string }>;
   const profileColNames = new Set(profileCols.map((col) => col.name));
@@ -781,6 +798,9 @@ function initializeSchema(db: DatabaseSync): void {
   }
   if (!profileColNames.has('hidden_categories_json')) {
     db.exec('ALTER TABLE profile ADD COLUMN hidden_categories_json TEXT');
+  }
+  if (!profileColNames.has('trusted_contacts_json')) {
+    db.exec('ALTER TABLE profile ADD COLUMN trusted_contacts_json TEXT');
   }
   if (!profileColNames.has('tracking_start_date')) {
     db.exec('ALTER TABLE profile ADD COLUMN tracking_start_date TEXT');
@@ -811,8 +831,9 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
       id, title, amount, currency, date, category, payer, split_type,
       custom_split_ratio, source, source_reference, notes, receipt_url,
       items_json, tax, position, trip_id, recurring_rule_id,
-      reconciliation_status, duplicate_candidate_id, linked_sources_json, linked_references_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      reconciliation_status, duplicate_candidate_id, linked_sources_json, linked_references_json,
+      for_whom, reimbursement_status, reimbursed_amount, reimbursed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title,
       amount = excluded.amount,
@@ -834,7 +855,11 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
       reconciliation_status = excluded.reconciliation_status,
       duplicate_candidate_id = excluded.duplicate_candidate_id,
       linked_sources_json = excluded.linked_sources_json,
-      linked_references_json = excluded.linked_references_json
+      linked_references_json = excluded.linked_references_json,
+      for_whom = excluded.for_whom,
+      reimbursement_status = excluded.reimbursement_status,
+      reimbursed_amount = excluded.reimbursed_amount,
+      reimbursed_at = excluded.reimbursed_at
   `);
 
   const insertTripStmt = db.prepare(`
@@ -907,8 +932,8 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
     INSERT INTO profile (
       id, user_name, partner_name, monthly_budget, currency, wedding_budget_goal,
       user_email, partner_email, category_budgets_json, custom_categories_json,
-      hidden_categories_json, tracking_start_date, gmail_scan_state_json, last_updated
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      hidden_categories_json, trusted_contacts_json, tracking_start_date, gmail_scan_state_json, last_updated
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       user_name = excluded.user_name,
       partner_name = excluded.partner_name,
@@ -920,6 +945,7 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
       category_budgets_json = excluded.category_budgets_json,
       custom_categories_json = excluded.custom_categories_json,
       hidden_categories_json = excluded.hidden_categories_json,
+      trusted_contacts_json = excluded.trusted_contacts_json,
       tracking_start_date = excluded.tracking_start_date,
       gmail_scan_state_json = excluded.gmail_scan_state_json,
       last_updated = excluded.last_updated
@@ -936,37 +962,45 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
       suppressed_low_confidence = excluded.suppressed_low_confidence
   `);
 
+  const runInsertExpense = (expense: Expense, position: number) => {
+    insertExpenseStmt.run(
+      expense.id,
+      expense.title,
+      expense.amount,
+      expense.currency,
+      expense.date,
+      expense.category,
+      expense.payer,
+      expense.splitType,
+      expense.customSplitRatio ?? null,
+      expense.source,
+      expense.sourceReference ?? null,
+      expense.notes ?? null,
+      expense.receiptUrl ?? null,
+      expense.items && expense.items.length > 0 ? JSON.stringify(expense.items) : null,
+      expense.tax ?? null,
+      position,
+      expense.tripId ?? null,
+      expense.recurringRuleId ?? null,
+      expense.reconciliationStatus ?? null,
+      expense.duplicateCandidateId ?? null,
+      expense.linkedSources && expense.linkedSources.length > 0
+        ? JSON.stringify(expense.linkedSources)
+        : null,
+      expense.linkedReferences && expense.linkedReferences.length > 0
+        ? JSON.stringify(expense.linkedReferences)
+        : null,
+      expense.forWhom ?? null,
+      expense.reimbursementStatus ?? null,
+      expense.reimbursedAmount ?? null,
+      expense.reimbursedAt ?? null
+    );
+  };
+
   const replaceExpenses = (expenses: Expense[]) => {
     db.exec('DELETE FROM expenses');
     expenses.forEach((expense, index) => {
-      insertExpenseStmt.run(
-        expense.id,
-        expense.title,
-        expense.amount,
-        expense.currency,
-        expense.date,
-        expense.category,
-        expense.payer,
-        expense.splitType,
-        expense.customSplitRatio ?? null,
-        expense.source,
-        expense.sourceReference ?? null,
-        expense.notes ?? null,
-        expense.receiptUrl ?? null,
-        expense.items && expense.items.length > 0 ? JSON.stringify(expense.items) : null,
-        expense.tax ?? null,
-        index,
-        expense.tripId ?? null,
-        expense.recurringRuleId ?? null,
-        expense.reconciliationStatus ?? null,
-        expense.duplicateCandidateId ?? null,
-        expense.linkedSources && expense.linkedSources.length > 0
-          ? JSON.stringify(expense.linkedSources)
-          : null,
-        expense.linkedReferences && expense.linkedReferences.length > 0
-          ? JSON.stringify(expense.linkedReferences)
-          : null
-      );
+      runInsertExpense(expense, index);
     });
   };
 
@@ -1058,6 +1092,10 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
       profile.hiddenCategories && profile.hiddenCategories.length > 0
         ? JSON.stringify(profile.hiddenCategories)
         : null;
+    const trustedContactsJson =
+      profile.trustedContacts && profile.trustedContacts.length > 0
+        ? JSON.stringify(profile.trustedContacts)
+        : null;
     const sanitizedGmailScanState = sanitizeGmailScanState(profile.gmailScanState);
     const gmailScanStateJson = sanitizedGmailScanState
       ? JSON.stringify(sanitizedGmailScanState)
@@ -1073,6 +1111,7 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
       categoryBudgetsJson,
       customCategoriesJson,
       hiddenCategoriesJson,
+      trustedContactsJson,
       profile.trackingStartDate ?? null,
       gmailScanStateJson,
       lastUpdated
@@ -1358,6 +1397,9 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
       const hiddenCategories = parseJsonSafe<string[]>(
         profileRow?.hidden_categories_json
       );
+      const trustedContacts = parseJsonSafe<string[]>(
+        profileRow?.trusted_contacts_json
+      );
       const gmailScanState = sanitizeGmailScanState(
         parseJsonSafe<unknown>(profileRow?.gmail_scan_state_json)
       );
@@ -1391,6 +1433,9 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
               : {}),
             ...(Array.isArray(hiddenCategories) && hiddenCategories.length > 0
               ? { hiddenCategories }
+              : {}),
+            ...(Array.isArray(trustedContacts) && trustedContacts.length > 0
+              ? { trustedContacts }
               : {}),
           }
         : fallbackProfile;
@@ -1431,6 +1476,17 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
           ...(Array.isArray(linkedReferences) && linkedReferences.length > 0
             ? { linkedReferences }
             : {}),
+          ...(row.for_whom ? { forWhom: String(row.for_whom) } : {}),
+          ...(row.reimbursement_status
+            ? {
+                reimbursementStatus:
+                  row.reimbursement_status as Expense['reimbursementStatus'],
+              }
+            : {}),
+          ...(row.reimbursed_amount != null
+            ? { reimbursedAmount: Number(row.reimbursed_amount) }
+            : {}),
+          ...(row.reimbursed_at ? { reimbursedAt: String(row.reimbursed_at) } : {}),
         };
       });
 
@@ -1576,34 +1632,7 @@ export function createSqliteDatabase(options: SqliteDatabaseOptions = {}): Sqlit
           ? existingRow.position
           : Number(minPosRow?.minPos ?? 0) - 1;
 
-      insertExpenseStmt.run(
-        expense.id,
-        expense.title,
-        expense.amount,
-        expense.currency,
-        expense.date,
-        expense.category,
-        expense.payer,
-        expense.splitType,
-        expense.customSplitRatio ?? null,
-        expense.source,
-        expense.sourceReference ?? null,
-        expense.notes ?? null,
-        expense.receiptUrl ?? null,
-        expense.items && expense.items.length > 0 ? JSON.stringify(expense.items) : null,
-        expense.tax ?? null,
-        targetPosition,
-        expense.tripId ?? null,
-        expense.recurringRuleId ?? null,
-        expense.reconciliationStatus ?? null,
-        expense.duplicateCandidateId ?? null,
-        expense.linkedSources && expense.linkedSources.length > 0
-          ? JSON.stringify(expense.linkedSources)
-          : null,
-        expense.linkedReferences && expense.linkedReferences.length > 0
-          ? JSON.stringify(expense.linkedReferences)
-          : null
-      );
+      runInsertExpense(expense, targetPosition);
       db.prepare('UPDATE profile SET last_updated = ? WHERE id = 1').run(timestamp);
     });
     return expense;

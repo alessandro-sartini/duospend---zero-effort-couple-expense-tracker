@@ -669,6 +669,15 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
         onResetAllFilters={handleResetAllFilters}
       />
 
+      {splitFilter === 'for_others' && (
+        <div
+          role="status"
+          className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/8 text-amber-900 text-xs font-medium"
+        >
+          Visualizzazione isolata delle spese <strong>Per altri</strong>: queste voci sono sempre escluse di default da tutti i report, budget e calcoli di coppia.
+        </div>
+      )}
+
       {savedBanner && (
         <div
           role="status"

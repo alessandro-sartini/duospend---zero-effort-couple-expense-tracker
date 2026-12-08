@@ -556,4 +556,56 @@ describe('Motore di calcolo server-side Sfide di Risparmio', () => {
     expect(estimate.goalPreview?.title).toBe('Viaggio di Nozze');
     expect(estimate.virtualSavingsNotice.toLowerCase()).toContain('virtuale');
   });
+
+  it('esclude le spese for_others dal calcolo delle sfide e dalle stime pre-creazione', () => {
+    const expenses: Expense[] = [
+      {
+        id: 'e-couple',
+        title: 'Cena',
+        amount: 80,
+        currency: 'EUR',
+        date: '2026-11-05',
+        category: 'Ristoranti e Bar',
+        payer: 'user',
+        splitType: '50_50',
+        source: 'manual',
+      },
+      {
+        id: 'e-for-mom',
+        title: 'Pranzo anticipato per Mamma',
+        amount: 150,
+        currency: 'EUR',
+        date: '2026-11-08',
+        category: 'Ristoranti e Bar',
+        payer: 'user',
+        splitType: 'for_others',
+        forWhom: 'Mamma',
+        reimbursementStatus: 'pending',
+        source: 'manual',
+      },
+    ];
+
+    const calc = computeChallengeCalculation({
+      challenge: makeChallenge(),
+      expenses,
+      goals: baseGoals,
+      profile: baseProfile,
+      now: new Date('2026-11-15T12:00:00Z'),
+    });
+    expect(calc.metrics.validSpend).toBe(80);
+    expect(calc.metrics.matchedExpenseCount).toBe(1);
+    expect(calc.metrics.excludedBreakdown.forOthersExcludedCount).toBe(1);
+
+    const estimate = estimateChallengeSetup({
+      categories: ['Ristoranti e Bar'],
+      startMonth: '2026-11',
+      durationMonths: 1,
+      goalId: 'goal-honeymoon',
+      expenses,
+      goals: baseGoals,
+      profile: baseProfile,
+      now: new Date('2026-11-15T12:00:00Z'),
+    });
+    expect(estimate.currentPeriodSpend).toBe(80);
+  });
 });

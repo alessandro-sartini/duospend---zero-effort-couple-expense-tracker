@@ -8,6 +8,7 @@ import type {
   ExpenseCategory,
   TripProject,
   RecurringExpenseItem,
+  SplitType,
 } from '../types';
 import { sanitizeGmailScanState } from './gmail-scan-history';
 import {
@@ -52,7 +53,7 @@ export interface PersistedOcrDraft<TDraft = unknown> {
   extractedData: TDraft | null;
   wasAnalyzing?: boolean;
   payer?: 'user' | 'partner';
-  splitType?: '50_50' | '100_user' | '100_partner' | 'custom';
+  splitType?: SplitType;
 }
 
 export interface PersistedGmailDraft<TReceipt = unknown, TCandidate = unknown, TStats = unknown> {

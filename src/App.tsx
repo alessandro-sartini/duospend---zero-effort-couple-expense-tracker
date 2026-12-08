@@ -1,7 +1,8 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { DashboardOverview } from './components/DashboardOverview';
+import type { ExpenseListScopeFilter } from './components/ExpenseList';
 import { LoginGate } from './components/LoginGate';
 import { NotFoundView } from './components/layout/NotFoundView';
 import { QuickActionsFab } from './components/layout/QuickActionsFab';
@@ -34,6 +35,13 @@ import {
   saveThemePreference,
   Theme,
 } from './services/theme';
+import {
+  buildTrustedContactsList,
+  dedupeTrustedContacts,
+  MIN_CONTACT_NAME_LENGTH,
+  normalizeTrustedContactName,
+  toggleExpenseReimbursed,
+} from './services/reimbursement';
 import { Expense } from './types';
 
 const ExpenseList = lazy(() =>
@@ -151,6 +159,8 @@ export default function App() {
   const [isDevConsoleEnabled, setIsDevConsoleEnabled] = useState<boolean>(import.meta.env.DEV);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [onlyZeroAmountFilter, setOnlyZeroAmountFilter] = useState(false);
+  const [expenseListInitialScope, setExpenseListInitialScope] =
+    useState<ExpenseListScopeFilter | null>(null);
   const [undoNotice, setUndoNotice] = useState<UndoToastNotice | null>(null);
   const [dismissedGmailStaleKey, setDismissedGmailStaleKey] = useState<string | null>(
     () => loadDismissedGmailStaleKey()
@@ -409,6 +419,32 @@ export default function App() {
     setIsAddExpenseOpen(true);
   };
 
+  const trustedContacts = useMemo(
+    () => buildTrustedContactsList(profile, allExpenses),
+    [profile, allExpenses]
+  );
+
+  const handleAddTrustedContact = useCallback(
+    (name: string) => {
+      const clean = normalizeTrustedContactName(name);
+      if (clean.length < MIN_CONTACT_NAME_LENGTH) return;
+      const existing = profile.trustedContacts ?? [];
+      const updated = dedupeTrustedContacts([...existing, clean]);
+      if (updated.length === existing.length) return;
+      handleUpdateProfile({ trustedContacts: updated });
+    },
+    [profile.trustedContacts, handleUpdateProfile]
+  );
+
+  const handleToggleExpenseReimbursed = useCallback(
+    (expense: Expense) => {
+      const updated = toggleExpenseReimbursed(expense);
+      const { id: _ignoredId, ...withoutId } = updated;
+      handleSaveExpense(withoutId, expense.id);
+    },
+    [handleSaveExpense]
+  );
+
   const handleDeleteExpenseWithUndo = useCallback(
     (id: string) => {
       const target = allExpenses.find((e) => e.id === id);
@@ -642,6 +678,10 @@ export default function App() {
               onOpenStartingPoint={() => setIsStartingPointOpen(true)}
               onOpenSettlement={() => setIsSettlementOpen(true)}
               onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+              onOpenPendingReimbursements={() => {
+                setExpenseListInitialScope('pending_reimbursement');
+                navigateToTab('expenses');
+              }}
               onNavigateTab={navigateToTab}
               onSelectExpense={handleEditExpense}
               onDeleteExpense={handleDeleteExpenseWithUndo}
@@ -663,11 +703,14 @@ export default function App() {
                 trips={trips}
                 onEditExpense={handleEditExpense}
                 onDeleteExpense={handleDeleteExpenseWithUndo}
+                onToggleReimbursed={handleToggleExpenseReimbursed}
                 onMergeDuplicateExpense={handleMergeDuplicateExpense}
                 onDismissDuplicateExpense={handleDismissDuplicateExpense}
                 onOpenScanReceipt={() => setIsScanReceiptOpen(true)}
                 onlyZeroAmount={onlyZeroAmountFilter && zeroAmountExpenses.length > 0}
                 onClearZeroAmountFilter={() => setOnlyZeroAmountFilter(false)}
+                initialScopeFilter={expenseListInitialScope}
+                onConsumeInitialScopeFilter={() => setExpenseListInitialScope(null)}
               />
             )}
 
@@ -745,6 +788,8 @@ export default function App() {
             profile={profile}
             goals={goals}
             trips={trips}
+            trustedContacts={trustedContacts}
+            onAddTrustedContact={handleAddTrustedContact}
             initialData={editingExpense || undefined}
           />
         )}

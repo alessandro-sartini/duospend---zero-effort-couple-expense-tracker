@@ -349,20 +349,33 @@ export function formatCurrency(amount: number, currency = 'EUR'): string {
   return `${symbol}${safeAmount.toFixed(2)}`;
 }
 
-export function formatSplitLabel(expense: Pick<Expense, 'splitType' | 'customSplitRatio'>): string {
+function formatForOthersLabel(forWhom?: string): string {
+  const recipient = forWhom?.trim();
+  return recipient ? `Per ${recipient}` : 'Per altri';
+}
+
+export function formatSplitLabel(
+  expense: Pick<Expense, 'splitType' | 'customSplitRatio' | 'forWhom'>
+): string {
   if (expense.splitType === '50_50') return 'Diviso 50/50';
   if (expense.splitType === 'custom') {
     return `Personalizzato (${Math.round((expense.customSplitRatio ?? 0.5) * 100)}%)`;
+  }
+  if (expense.splitType === 'for_others') {
+    return formatForOthersLabel(expense.forWhom);
   }
   return 'Personale';
 }
 
 export function formatCompactSplitLabel(
-  expense: Pick<Expense, 'splitType' | 'customSplitRatio'>
+  expense: Pick<Expense, 'splitType' | 'customSplitRatio' | 'forWhom'>
 ): string {
   if (expense.splitType === '50_50') return '50/50';
   if (expense.splitType === 'custom') {
     return `${Math.round((expense.customSplitRatio ?? 0.5) * 100)}%`;
+  }
+  if (expense.splitType === 'for_others') {
+    return formatForOthersLabel(expense.forWhom);
   }
   return 'Personale';
 }

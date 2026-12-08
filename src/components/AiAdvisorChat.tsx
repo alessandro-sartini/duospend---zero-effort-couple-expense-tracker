@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Sparkles, Send, Bot, User, RefreshCw, Trash2, Zap, Brain, MessageSquare } from 'lucide-react';
+import { filterCoupleExpenses, summarizeForOthersExpenses } from '../services/reimbursement';
 import { ChatMessage, CoupleProfile, Expense } from '../types';
 
 interface AiAdvisorChatProps {
@@ -75,7 +76,8 @@ export const AiAdvisorChat: React.FC<AiAdvisorChatProps> = ({
     },
   ];
 
-  const currentMonthExpenses = expenses.filter((e) =>
+  const coupleExpenses = filterCoupleExpenses(expenses);
+  const currentMonthExpenses = coupleExpenses.filter((e) =>
     e.date.startsWith(new Date().toISOString().slice(0, 7))
   );
   const currentMonthTotal = currentMonthExpenses.reduce((sum, e) => sum + e.amount, 0);
@@ -85,9 +87,15 @@ export const AiAdvisorChat: React.FC<AiAdvisorChatProps> = ({
     categoryBreakdown[e.category] = (categoryBreakdown[e.category] || 0) + e.amount;
   });
 
+  const forOthersSummary = summarizeForOthersExpenses(expenses);
+  const forOthersLine =
+    forOthersSummary.openCount > 0
+      ? `\n- Anticipi per altri in attesa di rimborso (esclusi dai budget di coppia): €${forOthersSummary.totalRemaining.toFixed(2)} (${forOthersSummary.openCount} spese)`
+      : '';
+
   const financialContext = `
 - Partner della coppia: ${profile.userName} e ${profile.partnerName}
-- Totale Spese Registrate: ${expenses.length}
+- Totale Spese Registrate: ${coupleExpenses.length}
 - Totale Speso questo Mese: €${currentMonthTotal.toFixed(2)}
 - Budget Obiettivo Mensile: €${profile.monthlyBudget}
 - Totale Fondo Comune Condiviso: €${totalSharedSpend.toFixed(2)}
@@ -99,7 +107,7 @@ export const AiAdvisorChat: React.FC<AiAdvisorChatProps> = ({
       : `${profile.userName} deve a ${profile.partnerName} €${Math.abs(netBalance).toFixed(2)}`
   }
 - Ripartizione per Categoria questo mese: ${JSON.stringify(categoryBreakdown)}
-- Valuta: ${profile.currency}
+- Valuta: ${profile.currency}${forOthersLine}
   `.trim();
 
   const handleSendMessage = async (customText?: string) => {

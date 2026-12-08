@@ -9,6 +9,7 @@ import {
   type NetBalanceTimelinePoint,
   type SettlementChartRange,
 } from '../services/analytics-math';
+import { filterCoupleExpenses } from '../services/reimbursement';
 import { CoupleProfile, Expense, Settlement } from '../types';
 import {
   ExpenseDrilldownModal,
@@ -50,19 +51,24 @@ export const SettlementView: React.FC<SettlementViewProps> = ({
     null
   );
 
+  const coupleExpenses = useMemo(
+    () => filterCoupleExpenses(expenses),
+    [expenses]
+  );
+
   const timeline = useMemo(
     () =>
-      computeNetBalanceTimeline(expenses, settlements, profile, chartRange),
-    [expenses, settlements, profile, chartRange]
+      computeNetBalanceTimeline(coupleExpenses, settlements, profile, chartRange),
+    [coupleExpenses, settlements, profile, chartRange]
   );
 
   const monthlyPartner = useMemo(
-    () => computeMonthlyPartnerComparison(expenses, chartRange),
-    [expenses, chartRange]
+    () => computeMonthlyPartnerComparison(coupleExpenses, chartRange),
+    [coupleExpenses, chartRange]
   );
 
   const handleInspectTimelinePoint = (point: NetBalanceTimelinePoint) => {
-    const dayExpenses = expenses.filter((e) => e.date === point.date);
+    const dayExpenses = coupleExpenses.filter((e) => e.date === point.date);
     const daySettlements = settlements.filter((s) => s.date === point.date);
     setDrilldown({
       title: `Movimenti del ${point.date}`,
@@ -76,7 +82,7 @@ export const SettlementView: React.FC<SettlementViewProps> = ({
   };
 
   const handleInspectPartnerMonth = (point: MonthlyPartnerPoint) => {
-    const monthExpenses = filterExpensesByMonth(expenses, point.ym);
+    const monthExpenses = filterExpensesByMonth(coupleExpenses, point.ym);
     const monthSettlements = settlements.filter((s) =>
       s.date.startsWith(point.ym)
     );
@@ -103,7 +109,7 @@ export const SettlementView: React.FC<SettlementViewProps> = ({
         totalSharedSpend={totalSharedSpend}
         userTotalPaid={userTotalPaid}
         partnerTotalPaid={partnerTotalPaid}
-        expensesCount={expenses.length}
+        expensesCount={coupleExpenses.length}
         variant="settlement"
         onOpenSettlement={onOpenSettlement}
       />

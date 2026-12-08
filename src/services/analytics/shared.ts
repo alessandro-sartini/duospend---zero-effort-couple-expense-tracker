@@ -4,9 +4,10 @@ import type {
   SavingGoal,
   Settlement,
 } from '../../types';
+import { isForOthersExpense } from '../reimbursement';
 
 export type AnalyticsTimeframe = 'month' | 'quarter' | 'year' | 'all';
-export type SplitFilter = 'all' | 'shared' | 'personal';
+export type SplitFilter = 'all' | 'shared' | 'personal' | 'for_others';
 export type PayerFilter = 'all' | 'user' | 'partner';
 export type SettlementChartRange = '3m' | '6m' | 'all';
 
@@ -249,10 +250,12 @@ export function matchesSplitAndPayer(
   splitFilter: SplitFilter,
   payerFilter: PayerFilter
 ): boolean {
-  if (splitFilter === 'shared' && !isSharedExpense(expense)) return false;
-  if (splitFilter === 'personal' && isSharedExpense(expense)) return false;
   if (payerFilter === 'user' && expense.payer !== 'user') return false;
   if (payerFilter === 'partner' && expense.payer !== 'partner') return false;
+  if (splitFilter === 'for_others') return isForOthersExpense(expense);
+  if (isForOthersExpense(expense)) return false;
+  if (splitFilter === 'shared' && !isSharedExpense(expense)) return false;
+  if (splitFilter === 'personal' && isSharedExpense(expense)) return false;
   return true;
 }
 

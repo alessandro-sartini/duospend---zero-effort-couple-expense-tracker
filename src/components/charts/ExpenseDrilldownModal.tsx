@@ -11,6 +11,7 @@ import type { PayerFilter } from '../../services/analytics-math';
 import type { CoupleProfile, Expense, SavingGoal, Settlement } from '../../types';
 import { CategoryBadge } from '../ui/CategoryBadge';
 import { ModalShell } from '../ui/ModalShell';
+import { ReimbursementBadge } from '../ui/ReimbursementBadge';
 import { SourceBadge } from '../ui/SourceBadge';
 
 export interface ExpenseDrilldownPayload {
@@ -246,6 +247,7 @@ export const ExpenseDrilldownModal: React.FC<ExpenseDrilldownModalProps> = ({
                         <strong className="text-stone-700">{payerName}</strong>
                         <span aria-hidden="true">·</span>
                         <span>{formatSplitLabel(exp)}</span>
+                        <ReimbursementBadge expense={exp} compact />
                         <SourceBadge source={exp.source} compact />
                       </div>
 

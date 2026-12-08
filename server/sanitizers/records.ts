@@ -6,12 +6,19 @@ import type {
   Payer,
   ReconciliationStatus,
   RecurringExpenseItem,
+  ReimbursementStatus,
   SavingGoal,
   Settlement,
   SplitType,
   TripProject,
 } from '../../src/types';
 import { sanitizeGmailScanState } from '../../src/services/gmail-scan-history';
+import {
+  dedupeTrustedContacts,
+  MAX_CONTACT_NAME_LENGTH,
+  resolveForOthersFields,
+  type ResolvedForOthersFields,
+} from '../../src/services/reimbursement';
 import { sanitizeSafeImageUrl } from './image-validation';
 import { sanitizePlainText } from './text-and-security';
 
@@ -45,6 +52,18 @@ const ALLOWED_SPLIT_TYPES = new Set<SplitType>([
   '100_user',
   '100_partner',
   'custom',
+  'for_others',
+]);
+const ALLOWED_RECURRING_SPLIT_TYPES = new Set<SplitType>([
+  '50_50',
+  '100_user',
+  '100_partner',
+  'custom',
+]);
+const ALLOWED_REIMBURSEMENT_STATUSES = new Set<ReimbursementStatus>([
+  'pending',
+  'partial',
+  'reimbursed',
 ]);
 const ALLOWED_SOURCES = new Set<ExpenseSource>([
   'gmail',
@@ -110,6 +129,19 @@ export function sanitizeCustomCategories(
     cleaned.push(label);
     if (cleaned.length >= 40) break;
   }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function sanitizeTrustedContacts(
+  raw: unknown,
+  fallback?: string[]
+): string[] | undefined {
+  if (raw === undefined) return fallback;
+  if (!Array.isArray(raw)) return undefined;
+
+  const cleaned = dedupeTrustedContacts(
+    raw.map((entry) => sanitizePlainText(entry, MAX_CONTACT_NAME_LENGTH))
+  );
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
@@ -247,16 +279,35 @@ export function sanitizeExpenseRecord(
       ).slice(0, 20)
     : undefined;
 
+  const roundedAmount = Math.round(amount * 100) / 100;
+  let forOthersFields: ResolvedForOthersFields = {};
+
+  if (splitType === 'for_others') {
+    const rawStatus = ALLOWED_REIMBURSEMENT_STATUSES.has(
+      record.reimbursementStatus as ReimbursementStatus
+    )
+      ? (record.reimbursementStatus as ReimbursementStatus)
+      : undefined;
+    forOthersFields = resolveForOthersFields({
+      amount: roundedAmount,
+      forWhom: sanitizePlainText(record.forWhom, MAX_CONTACT_NAME_LENGTH),
+      reimbursementStatus: rawStatus,
+      reimbursedAmount: record.reimbursedAmount,
+      reimbursedAt: sanitizeTrackingStartDate(record.reimbursedAt),
+    });
+  }
+
   return {
     id,
     title: sanitizePlainText(record.title, 160, 'Spesa'),
-    amount: Math.round(amount * 100) / 100,
+    amount: roundedAmount,
     currency: sanitizeCurrency(record.currency),
     date: sanitizeIsoDate(record.date),
     category: sanitizeExpenseCategory(record.category, 'Altro', allowedCategories),
     payer: ALLOWED_PAYERS.has(record.payer as Payer) ? (record.payer as Payer) : 'user',
     splitType,
     ...(customSplitRatio !== undefined ? { customSplitRatio } : {}),
+    ...forOthersFields,
     source: ALLOWED_SOURCES.has(record.source as ExpenseSource)
       ? (record.source as ExpenseSource)
       : 'manual',
@@ -422,7 +473,7 @@ export function sanitizeRecurringExpenseRecord(
       ? Math.round(rawTolerance * 10) / 10
       : undefined;
 
-  const splitType: SplitType = ALLOWED_SPLIT_TYPES.has(record.splitType as SplitType)
+  const splitType: SplitType = ALLOWED_RECURRING_SPLIT_TYPES.has(record.splitType as SplitType)
     ? (record.splitType as SplitType)
     : '50_50';
   const rawRatio = Number(record.customSplitRatio);
@@ -543,6 +594,10 @@ export function sanitizeProfileRecord(
     raw.hiddenCategories,
     currentProfile.hiddenCategories
   );
+  const trustedContacts = sanitizeTrustedContacts(
+    raw.trustedContacts,
+    currentProfile.trustedContacts
+  );
 
   const mergedAllowed = buildAllowedCategorySet({ customCategories });
   if (extraAllowedCategories) {
@@ -594,6 +649,12 @@ export function sanitizeProfileRecord(
     result.hiddenCategories = hiddenCategories;
   } else {
     delete result.hiddenCategories;
+  }
+
+  if (trustedContacts && trustedContacts.length > 0) {
+    result.trustedContacts = trustedContacts;
+  } else {
+    delete result.trustedContacts;
   }
 
   if (raw.gmailScanState !== undefined) {

@@ -1,6 +1,7 @@
 import { EXPENSE_CATEGORIES } from '../constants/categories';
 import type { CoupleProfile, ExpenseCategory } from '../types';
 import { sanitizeGmailScanState } from './gmail-scan-history';
+import { dedupeTrustedContacts } from './reimbursement';
 import { defaultProfile } from './seed-data';
 
 const LEGACY_USER_NAMES = new Set(['utente 1', 'legacy_user']);
@@ -62,6 +63,12 @@ const sanitizeCustomCategories = (raw: unknown): string[] | undefined => {
     cleaned.push(clean);
     if (cleaned.length >= 40) break;
   }
+  return cleaned.length > 0 ? cleaned : undefined;
+};
+
+const sanitizeTrustedContacts = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = dedupeTrustedContacts(raw);
   return cleaned.length > 0 ? cleaned : undefined;
 };
 
@@ -136,6 +143,7 @@ export const sanitizeAndMigrateProfile = (
 
   const customCategories = sanitizeCustomCategories(raw.customCategories);
   const hiddenCategories = sanitizeHiddenCategories(raw.hiddenCategories);
+  const trustedContacts = sanitizeTrustedContacts(raw.trustedContacts);
   const trackingStartDate = sanitizeTrackingStartDate(raw.trackingStartDate);
   const gmailScanState = sanitizeGmailScanState(raw.gmailScanState);
 
@@ -152,5 +160,6 @@ export const sanitizeAndMigrateProfile = (
     categoryBudgets: sanitizeCategoryBudgets(raw.categoryBudgets),
     ...(customCategories ? { customCategories } : {}),
     ...(hiddenCategories ? { hiddenCategories } : {}),
+    ...(trustedContacts ? { trustedContacts } : {}),
   };
 };

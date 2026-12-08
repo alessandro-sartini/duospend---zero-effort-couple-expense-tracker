@@ -1,6 +1,8 @@
 export type Payer = 'user' | 'partner';
 
-export type SplitType = '50_50' | '100_user' | '100_partner' | 'custom';
+export type SplitType = '50_50' | '100_user' | '100_partner' | 'custom' | 'for_others';
+
+export type ReimbursementStatus = 'pending' | 'partial' | 'reimbursed';
 
 export type BuiltinExpenseCategory =
   | 'Spesa'
@@ -50,6 +52,10 @@ export interface Expense {
   payer: Payer;
   splitType: SplitType;
   customSplitRatio?: number; // e.g., 0.6 means user pays 60%, partner 40%
+  forWhom?: string;
+  reimbursementStatus?: ReimbursementStatus;
+  reimbursedAmount?: number;
+  reimbursedAt?: string; // YYYY-MM-DD
   source: ExpenseSource;
   sourceReference?: string;
   notes?: string;
@@ -152,6 +158,7 @@ export interface CoupleProfile {
   categoryBudgets?: Partial<Record<ExpenseCategory, number>>;
   customCategories?: string[];
   hiddenCategories?: string[];
+  trustedContacts?: string[];
 }
 
 export interface ChatMessage {
@@ -202,6 +209,7 @@ export interface SavingsChallengeExcludedBreakdown {
   futureExpenseCount: number;
   futureScheduledTotal: number;
   personalExcludedCount: number;
+  forOthersExcludedCount?: number;
   settlementsAlwaysExcluded: true;
 }
 

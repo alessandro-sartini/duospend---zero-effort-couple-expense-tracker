@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
   Check,
+  CheckCircle2,
   ChevronDown,
   Download,
   Edit3,
@@ -10,8 +11,10 @@ import {
   Plane,
   Receipt,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -21,10 +24,18 @@ import {
   formatSplitLabel,
   getActiveCategories,
 } from '../constants/categories';
+import {
+  getReimbursementStatus,
+  getRemainingReimbursement,
+  isForOthersExpense,
+  normalizeForWhomKey,
+  summarizeForOthersExpenses,
+} from '../services/reimbursement';
 import { CoupleProfile, Expense, SavingGoal, TripProject } from '../types';
 import type { SwipeOpenSide } from '../utils/swipeGestures';
 import { CategoryBadge } from './ui/CategoryBadge';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { ReimbursementBadge } from './ui/ReimbursementBadge';
 import { RowActionMenu, type RowActionMenuItem } from './ui/RowActionMenu';
 import { SourceBadge } from './ui/SourceBadge';
 import { SwipeableActionRow } from './ui/SwipeableActionRow';
@@ -36,6 +47,12 @@ function escapeCsvCell(value: string | number): string {
   return `"${guarded.replace(/"/g, '""')}"`;
 }
 
+export type ExpenseListScopeFilter =
+  | 'all'
+  | 'couple'
+  | 'for_others'
+  | 'pending_reimbursement';
+
 interface ExpenseListProps {
   expenses: Expense[];
   profile: CoupleProfile;
@@ -43,11 +60,14 @@ interface ExpenseListProps {
   trips?: TripProject[];
   onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (id: string) => void;
+  onToggleReimbursed?: (expense: Expense) => void;
   onMergeDuplicateExpense?: (duplicateExpenseId: string, candidateExpenseId: string) => void;
   onDismissDuplicateExpense?: (expenseId: string) => void;
   onOpenScanReceipt: () => void;
   onlyZeroAmount?: boolean;
   onClearZeroAmountFilter?: () => void;
+  initialScopeFilter?: ExpenseListScopeFilter | null;
+  onConsumeInitialScopeFilter?: () => void;
 }
 
 const EXPENSE_MONTH_OPTIONS = [
@@ -72,11 +92,14 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   trips = [],
   onEditExpense,
   onDeleteExpense,
+  onToggleReimbursed,
   onMergeDuplicateExpense,
   onDismissDuplicateExpense,
   onOpenScanReceipt,
   onlyZeroAmount = false,
   onClearZeroAmountFilter,
+  initialScopeFilter = null,
+  onConsumeInitialScopeFilter,
 }) => {
   const currentYear = new Date().getFullYear();
   const expenseById = React.useMemo(
@@ -114,6 +137,8 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<number | 'all'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedPayer, setSelectedPayer] = useState<string>('all');
+  const [scopeFilter, setScopeFilter] = useState<ExpenseListScopeFilter>('all');
+  const [selectedForWhom, setSelectedForWhom] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expensePendingDelete, setExpensePendingDelete] = useState<Expense | null>(null);
   const [openSwipe, setOpenSwipe] = useState<{
@@ -123,6 +148,36 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [csvExported, setCsvExported] = useState(false);
 
+  const forOthersSummary = useMemo(
+    () => summarizeForOthersExpenses(expenses),
+    [expenses]
+  );
+
+  useEffect(() => {
+    if (!initialScopeFilter) return;
+    setScopeFilter(initialScopeFilter);
+    setSelectedForWhom('all');
+    if (
+      initialScopeFilter === 'pending_reimbursement' ||
+      initialScopeFilter === 'for_others'
+    ) {
+      setSelectedYear('all');
+      setSelectedMonth('all');
+    }
+    onConsumeInitialScopeFilter?.();
+  }, [initialScopeFilter, onConsumeInitialScopeFilter]);
+
+  useEffect(() => {
+    if (forOthersSummary.totalCount === 0 && (scopeFilter !== 'all' || selectedForWhom !== 'all')) {
+      setScopeFilter('all');
+      setSelectedForWhom('all');
+      return;
+    }
+    if (scopeFilter === 'pending_reimbursement' && forOthersSummary.openCount === 0) {
+      setScopeFilter(forOthersSummary.totalCount > 0 ? 'for_others' : 'all');
+    }
+  }, [scopeFilter, selectedForWhom, forOthersSummary.openCount, forOthersSummary.totalCount]);
+
   useEffect(() => {
     if (!csvExported) return;
     const timer = window.setTimeout(() => setCsvExported(false), 2000);
@@ -131,7 +186,16 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 
   useEffect(() => {
     setOpenSwipe(null);
-  }, [searchTerm, selectedYear, selectedMonth, selectedCategory, selectedPayer, onlyZeroAmount]);
+  }, [
+    searchTerm,
+    selectedYear,
+    selectedMonth,
+    selectedCategory,
+    selectedPayer,
+    scopeFilter,
+    selectedForWhom,
+    onlyZeroAmount,
+  ]);
 
   useEffect(() => {
     if (expensePendingDelete) {
@@ -146,23 +210,55 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     const matchesMonth = selectedMonth === 'all' || expMonth === selectedMonth;
     const matchesSearch =
       exp.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (exp.notes && exp.notes.toLowerCase().includes(searchTerm.toLowerCase()));
+      (exp.notes && exp.notes.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (exp.forWhom && exp.forWhom.toLowerCase().includes(searchTerm.toLowerCase()));
     const matchesCategory =
       selectedCategory === 'all' || exp.category === selectedCategory;
     const matchesPayer =
       selectedPayer === 'all' || exp.payer === selectedPayer;
     const matchesZeroAmount = !onlyZeroAmount || exp.amount <= 0;
+    const isForOthers = isForOthersExpense(exp);
+    const reimbStatus = isForOthers ? getReimbursementStatus(exp) : null;
+    const matchesScope =
+      scopeFilter === 'all' ||
+      (scopeFilter === 'couple' && !isForOthers) ||
+      (scopeFilter === 'for_others' && isForOthers) ||
+      (scopeFilter === 'pending_reimbursement' &&
+        isForOthers &&
+        reimbStatus !== 'reimbursed');
+    const matchesForWhom =
+      selectedForWhom === 'all' ||
+      (isForOthers && normalizeForWhomKey(exp.forWhom) === selectedForWhom);
     return (
       matchesYear &&
       matchesMonth &&
       matchesSearch &&
       matchesCategory &&
       matchesPayer &&
-      matchesZeroAmount
+      matchesZeroAmount &&
+      matchesScope &&
+      matchesForWhom
     );
   });
 
-  const totalFiltered = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
+  const coupleFilteredTotal = filteredExpenses.reduce(
+    (sum, e) => (isForOthersExpense(e) ? sum : sum + e.amount),
+    0
+  );
+  const forOthersFilteredTotal = filteredExpenses.reduce(
+    (sum, e) => (isForOthersExpense(e) ? sum + e.amount : sum),
+    0
+  );
+  const forOthersRemainingFiltered = filteredExpenses.reduce(
+    (sum, e) =>
+      isForOthersExpense(e) ? sum + getRemainingReimbursement(e) : sum,
+    0
+  );
+  const selectedForWhomLabel =
+    selectedForWhom === 'all'
+      ? ''
+      : forOthersSummary.byPerson.find((p) => p.key === selectedForWhom)?.name ??
+        (selectedForWhom || 'Senza destinatario');
 
   const handleExportCsv = () => {
     if (filteredExpenses.length === 0) return;
@@ -173,23 +269,38 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
       'Categoria',
       'Pagato da',
       'Ripartizione',
+      'Per chi',
+      'Stato rimborso',
       'Importo',
       'Valuta',
       'Origine',
       'Note',
     ];
 
-    const rows = filteredExpenses.map((exp) => [
-      escapeCsvCell(exp.date),
-      escapeCsvCell(exp.title),
-      escapeCsvCell(exp.category),
-      escapeCsvCell(exp.payer === 'user' ? profile.userName : profile.partnerName),
-      escapeCsvCell(formatSplitLabel(exp)),
-      escapeCsvCell(exp.amount.toFixed(2)),
-      escapeCsvCell(exp.currency || profile.currency),
-      escapeCsvCell(exp.source),
-      escapeCsvCell(exp.notes || ''),
-    ]);
+    const rows = filteredExpenses.map((exp) => {
+      const reimbStatus = getReimbursementStatus(exp);
+      const reimbLabel =
+        reimbStatus === 'reimbursed'
+          ? 'Restituito'
+          : reimbStatus === 'partial'
+            ? `Parziale (restano ${getRemainingReimbursement(exp).toFixed(2)})`
+            : reimbStatus === 'pending'
+              ? 'Da incassare'
+              : '';
+      return [
+        escapeCsvCell(exp.date),
+        escapeCsvCell(exp.title),
+        escapeCsvCell(exp.category),
+        escapeCsvCell(exp.payer === 'user' ? profile.userName : profile.partnerName),
+        escapeCsvCell(formatSplitLabel(exp)),
+        escapeCsvCell(exp.forWhom || ''),
+        escapeCsvCell(reimbLabel),
+        escapeCsvCell(exp.amount.toFixed(2)),
+        escapeCsvCell(exp.currency || profile.currency),
+        escapeCsvCell(exp.source),
+        escapeCsvCell(exp.notes || ''),
+      ];
+    });
 
     const csvContent = `\uFEFF${[header.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\r\n')}`;
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -215,10 +326,36 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               Registro Spese di Coppia
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Visualizzazione di {filteredExpenses.length} su {expenses.length} spese totali (Totale:{' '}
-              <span className="font-mono font-bold text-stone-900">
-                {formatCurrency(totalFiltered, profile.currency)}
-              </span>
+              Visualizzazione di {filteredExpenses.length} su {expenses.length} spese totali (
+              {scopeFilter === 'for_others' || scopeFilter === 'pending_reimbursement' ? (
+                <>
+                  Anticipato:{' '}
+                  <span className="font-mono font-bold text-stone-900">
+                    {formatCurrency(forOthersFilteredTotal, profile.currency)}
+                  </span>
+                  {' · Da incassare: '}
+                  <span className="font-mono font-bold text-amber-700">
+                    {formatCurrency(forOthersRemainingFiltered, profile.currency)}
+                  </span>
+                </>
+              ) : forOthersFilteredTotal > 0 ? (
+                <>
+                  Totale coppia:{' '}
+                  <span className="font-mono font-bold text-stone-900">
+                    {formatCurrency(coupleFilteredTotal, profile.currency)}
+                  </span>{' '}
+                  <span className="text-stone-400">
+                    (escl. {formatCurrency(forOthersFilteredTotal, profile.currency)} per altri)
+                  </span>
+                </>
+              ) : (
+                <>
+                  Totale:{' '}
+                  <span className="font-mono font-bold text-stone-900">
+                    {formatCurrency(coupleFilteredTotal, profile.currency)}
+                  </span>
+                </>
+              )}
               )
             </p>
             <p className="text-[11px] text-stone-400 mt-1">
@@ -340,6 +477,140 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           </select>
         </div>
 
+        {forOthersSummary.totalCount > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {(
+              [
+                { id: 'all', label: 'Tutte' },
+                { id: 'couple', label: 'Solo coppia' },
+                { id: 'for_others', label: `Per altri (${forOthersSummary.totalCount})` },
+                ...(forOthersSummary.openCount > 0
+                  ? [
+                      {
+                        id: 'pending_reimbursement' as const,
+                        label: `Da incassare (${forOthersSummary.openCount})`,
+                      },
+                    ]
+                  : []),
+              ] as Array<{ id: ExpenseListScopeFilter; label: string }>
+            ).map((opt) => {
+              const active = scopeFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setScopeFilter(opt.id);
+                    if (opt.id === 'all' || opt.id === 'couple') {
+                      setSelectedForWhom('all');
+                    } else if (opt.id === 'pending_reimbursement' || opt.id === 'for_others') {
+                      setSelectedYear('all');
+                      setSelectedMonth('all');
+                    }
+                  }}
+                  className={`min-h-8 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'border-orange-500 bg-orange-500/12 text-orange-800'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+
+            {selectedForWhom !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSelectedForWhom('all')}
+                className="min-h-8 px-2.5 py-1 rounded-lg border border-amber-500/35 bg-amber-500/12 text-amber-900 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                title="Rimuovi filtro persona"
+              >
+                <span>Per: {selectedForWhomLabel}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {forOthersSummary.openCount > 0 && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/8 px-3 py-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Users className="w-4 h-4 text-amber-700 shrink-0" />
+                <span className="font-semibold text-stone-800">
+                  In attesa da terzi:{' '}
+                  <span className="font-mono font-bold text-amber-800">
+                    {formatCurrency(forOthersSummary.totalRemaining, profile.currency)}
+                  </span>{' '}
+                  <span className="text-stone-500 font-normal">
+                    ({forOthersSummary.openCount}{' '}
+                    {forOthersSummary.openCount === 1 ? 'spesa' : 'spese'} · escluse da budget e saldo)
+                  </span>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (scopeFilter === 'pending_reimbursement' && selectedForWhom === 'all') {
+                    setScopeFilter('all');
+                  } else {
+                    setScopeFilter('pending_reimbursement');
+                    setSelectedForWhom('all');
+                    setSelectedYear('all');
+                    setSelectedMonth('all');
+                  }
+                }}
+                className="text-xs font-semibold text-orange-700 hover:underline cursor-pointer shrink-0"
+              >
+                {scopeFilter === 'pending_reimbursement' && selectedForWhom === 'all'
+                  ? 'Mostra tutte'
+                  : 'Vedi da incassare'}
+              </button>
+            </div>
+
+            {forOthersSummary.byPerson.some((p) => p.remaining > 0) && (
+              <div className="flex flex-wrap gap-1.5">
+                {forOthersSummary.byPerson
+                  .filter((p) => p.remaining > 0)
+                  .map((person) => {
+                    const isSelected =
+                      selectedForWhom === person.key &&
+                      (scopeFilter === 'for_others' || scopeFilter === 'pending_reimbursement');
+                    return (
+                      <button
+                        key={person.key || '__empty__'}
+                        type="button"
+                        onClick={() => {
+                          if (isSelected) {
+                            setSelectedForWhom('all');
+                            setScopeFilter('all');
+                          } else {
+                            setScopeFilter('pending_reimbursement');
+                            setSelectedForWhom(person.key);
+                            setSelectedYear('all');
+                            setSelectedMonth('all');
+                          }
+                        }}
+                        className={`min-h-7 px-2 py-0.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-amber-600 bg-amber-600 text-white'
+                            : 'border-amber-500/30 bg-white/80 text-stone-700 hover:bg-amber-50'
+                        }`}
+                      >
+                        {person.name} ·{' '}
+                        <span className="font-mono">
+                          {formatCurrency(person.remaining, profile.currency)}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        )}
+
         {filteredExpenses.length === 0 && expenses.length > 0 && selectedYear !== 'all' && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3 py-2 text-xs text-stone-700">
             <span>
@@ -403,11 +674,31 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               const isExpanded = expandedId === exp.id;
               const hasDetails = Boolean((exp.items && exp.items.length > 0) || exp.receiptUrl);
               const payerName = exp.payer === 'user' ? profile.userName : profile.partnerName;
+              const isForOthers = isForOthersExpense(exp);
+              const reimbStatus = isForOthers ? getReimbursementStatus(exp) : null;
               const duplicateCandidate =
                 exp.reconciliationStatus === 'possible_duplicate' && exp.duplicateCandidateId
                   ? expenseById.get(exp.duplicateCandidateId)
                   : undefined;
               const mobileMenuItems: RowActionMenuItem[] = [
+                ...(isForOthers && onToggleReimbursed
+                  ? [
+                      {
+                        id: 'toggle-reimbursed',
+                        label:
+                          reimbStatus === 'reimbursed'
+                            ? 'Segna come da incassare'
+                            : 'Segna come restituita (100%)',
+                        icon:
+                          reimbStatus === 'reimbursed' ? (
+                            <RotateCcw className="w-4 h-4 text-stone-600" />
+                          ) : (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          ),
+                        onSelect: () => onToggleReimbursed(exp),
+                      },
+                    ]
+                  : []),
                 ...(hasDetails
                   ? [
                       {
@@ -458,6 +749,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               ];
 
               const hasSecondaryBadges =
+                isForOthers ||
                 exp.source !== 'manual' ||
                 Boolean(exp.linkedSources && exp.linkedSources.length > 1) ||
                 Boolean(exp.recurringRuleId) ||
@@ -528,7 +820,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                           </h4>
 
                           <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-                            <span className="text-[14px] sm:text-base font-bold font-mono text-stone-900 tabular-nums">
+                            <span
+                              className={`text-[14px] sm:text-base font-bold font-mono tabular-nums ${
+                                reimbStatus === 'reimbursed' ? 'text-stone-500' : 'text-stone-900'
+                              }`}
+                            >
                               {formatCurrency(exp.amount, exp.currency)}
                             </span>
 
@@ -542,6 +838,33 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                             </div>
 
                             <div className="hidden sm:flex items-center justify-end gap-1">
+                              {isForOthers && onToggleReimbursed && (
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleReimbursed(exp)}
+                                  className={`min-h-10 min-w-10 p-2 rounded-xl transition-colors flex items-center justify-center cursor-pointer ${
+                                    reimbStatus === 'reimbursed'
+                                      ? 'text-stone-500 hover:text-stone-900 hover:bg-stone-100'
+                                      : 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50'
+                                  }`}
+                                  title={
+                                    reimbStatus === 'reimbursed'
+                                      ? 'Segna come da incassare'
+                                      : 'Segna come restituita (100%)'
+                                  }
+                                  aria-label={
+                                    reimbStatus === 'reimbursed'
+                                      ? `Segna ${exp.title} come da incassare`
+                                      : `Segna ${exp.title} come restituita`
+                                  }
+                                >
+                                  {reimbStatus === 'reimbursed' ? (
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
                               {hasDetails && (
                                 <button
                                   type="button"
@@ -611,6 +934,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         {hasAnyTags && (
                           <div className={hasSecondaryBadges ? 'mt-1.5' : 'mt-1.5 sm:hidden'}>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {isForOthers && <ReimbursementBadge expense={exp} />}
+                              {isForOthers && (
+                                <span className="hidden sm:inline-flex shrink-0 items-center rounded-md border border-stone-200 bg-stone-100/80 px-1.5 py-0.5 text-[10px] font-medium text-stone-600">
+                                  Esclusa da report
+                                </span>
+                              )}
                               {exp.source !== 'manual' && (
                                 <SourceBadge source={exp.source} compact />
                               )}

@@ -1,4 +1,5 @@
 import type { CoupleProfile, Expense, Settlement } from '../../types';
+import { filterCoupleExpenses, isForOthersExpense } from '../reimbursement';
 import {
   buildRecentMonths,
   formatFullMonthIt,
@@ -55,6 +56,7 @@ export function computeNetBalanceTimeline(
   const events: RawEvent[] = [];
 
   for (const expense of expenses) {
+    if (isForOthersExpense(expense)) continue;
     const payerLabel = expense.payer === 'user' ? profile.userName : profile.partnerName;
     events.push({
       id: `exp-${expense.id}`,
@@ -175,7 +177,7 @@ export function computeMonthlyPartnerComparison(
   } else if (range === '6m') {
     months = buildRecentMonths(now, 6);
   } else {
-    const validYms = expenses
+    const validYms = filterCoupleExpenses(expenses)
       .map((e) => parseIsoDateParts(e.date))
       .filter((p): p is IsoDateParts => p !== null)
       .map((p) => toYearMonth(p.year, p.month))
@@ -205,6 +207,7 @@ export function computeMonthlyPartnerComparison(
   }
 
   for (const expense of expenses) {
+    if (isForOthersExpense(expense)) continue;
     const parts = parseIsoDateParts(expense.date);
     if (!parts) continue;
     const ym = toYearMonth(parts.year, parts.month);

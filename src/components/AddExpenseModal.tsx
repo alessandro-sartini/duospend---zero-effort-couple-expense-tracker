@@ -1,14 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Receipt, Target, Trash2 } from 'lucide-react';
+import { Check, Receipt, Target, Trash2, UserPlus } from 'lucide-react';
 import {
   formatCurrency,
   getSelectableCategoryGroups,
 } from '../constants/categories';
 import {
+  deriveReimbursementDraft,
+  MIN_CONTACT_NAME_LENGTH,
+  normalizeTrustedContactName,
+  resolveForOthersFields,
+} from '../services/reimbursement';
+import {
   CoupleProfile,
   Expense,
   ExpenseCategory,
   Payer,
+  ReimbursementStatus,
   SavingGoal,
   SplitType,
   TripProject,
@@ -26,6 +33,8 @@ interface AddExpenseModalProps {
   profile: CoupleProfile;
   goals?: SavingGoal[];
   trips?: TripProject[];
+  trustedContacts?: string[];
+  onAddTrustedContact?: (name: string) => void;
   initialData?: Partial<Expense>;
 }
 
@@ -38,6 +47,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   profile,
   goals = [],
   trips = [],
+  trustedContacts = [],
+  onAddTrustedContact,
   initialData,
 }) => {
   const categoryGroups = useMemo(
@@ -64,6 +75,16 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const [customRatio, setCustomRatio] = useState(
     initialData?.customSplitRatio ? Math.round(initialData.customSplitRatio * 100) : 50
   );
+  const initialDraft = deriveReimbursementDraft(initialData);
+  const [forWhom, setForWhom] = useState(initialDraft.forWhom);
+  const [saveToCircle, setSaveToCircle] = useState(true);
+  const [reimbursementStatus, setReimbursementStatus] = useState<ReimbursementStatus>(
+    initialDraft.reimbursementStatus
+  );
+  const [reimbursedAmountInput, setReimbursedAmountInput] = useState(
+    initialDraft.reimbursedAmountInput
+  );
+  const [reimbursedAt, setReimbursedAt] = useState(initialDraft.reimbursedAt);
   const [notes, setNotes] = useState(initialData?.notes || '');
   const [tripId, setTripId] = useState(initialData?.tripId ?? activeTrip?.id ?? '');
   const [creditGoalOnSave, setCreditGoalOnSave] = useState(true);
@@ -88,6 +109,12 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         ? Math.round(initialData.customSplitRatio * 100)
         : 50
     );
+    const nextDraft = deriveReimbursementDraft(initialData);
+    setForWhom(nextDraft.forWhom);
+    setSaveToCircle(true);
+    setReimbursementStatus(nextDraft.reimbursementStatus);
+    setReimbursedAmountInput(nextDraft.reimbursedAmountInput);
+    setReimbursedAt(nextDraft.reimbursedAt);
     setNotes(initialData?.notes || '');
     setTripId(initialData?.id ? (initialData.tripId ?? '') : (activeTrip?.id ?? ''));
     setCreditGoalOnSave(true);
@@ -112,20 +139,60 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     [goals, category]
   );
 
+  const cleanForWhom = normalizeTrustedContactName(forWhom);
+  const savedCircleContactsLower = useMemo(
+    () => new Set((profile.trustedContacts ?? []).map((c) => c.trim().toLowerCase())),
+    [profile.trustedContacts]
+  );
+  const canSaveNewContactToCircle =
+    splitType === 'for_others' &&
+    cleanForWhom.length >= MIN_CONTACT_NAME_LENGTH &&
+    !savedCircleContactsLower.has(cleanForWhom.toLowerCase());
+
+  const parsedAmountNumeric = useMemo(() => {
+    const val = parseFloat(amount);
+    return Number.isFinite(val) && val > 0 ? Math.round(val * 100) / 100 : 0;
+  }, [amount]);
+
+  const parsedPartialReimbursed = useMemo(() => {
+    const val = parseFloat(reimbursedAmountInput.replace(',', '.'));
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return parsedAmountNumeric > 0
+      ? Math.min(parsedAmountNumeric, Math.round(val * 100) / 100)
+      : Math.round(val * 100) / 100;
+  }, [reimbursedAmountInput, parsedAmountNumeric]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const parsedAmount = parseFloat(amount);
     if (isNaN(parsedAmount) || parsedAmount <= 0) return;
 
+    const roundedAmount = Math.round(parsedAmount * 100) / 100;
+    const forOthersFields =
+      splitType === 'for_others'
+        ? resolveForOthersFields({
+            amount: roundedAmount,
+            forWhom: cleanForWhom,
+            reimbursementStatus,
+            reimbursedAmount:
+              reimbursementStatus === 'partial'
+                ? reimbursedAmountInput.replace(',', '.')
+                : undefined,
+            reimbursedAt,
+            defaultReimbursedAt: new Date().toISOString().slice(0, 10),
+          })
+        : {};
+
     onSave({
       title: title.trim() || 'Spesa Senza Nome',
-      amount: parsedAmount,
+      amount: roundedAmount,
       currency,
       date,
       category,
       payer,
       splitType,
       customSplitRatio: splitType === 'custom' ? customRatio / 100 : undefined,
+      ...forOthersFields,
       source: initialData?.source || 'manual',
       sourceReference: initialData?.sourceReference,
       notes: notes.trim(),
@@ -134,13 +201,17 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       ...(initialData?.receiptUrl ? { receiptUrl: initialData.receiptUrl } : {}),
       ...(tripId ? { tripId } : {}),
       ...(initialData?.recurringRuleId ? { recurringRuleId: initialData.recurringRuleId } : {}),
-      reconciliationStatus: parsedAmount > 0 ? 'confirmed' : initialData?.reconciliationStatus,
+      reconciliationStatus: roundedAmount > 0 ? 'confirmed' : initialData?.reconciliationStatus,
       ...(initialData?.linkedSources ? { linkedSources: initialData.linkedSources } : {}),
       ...(initialData?.linkedReferences ? { linkedReferences: initialData.linkedReferences } : {}),
     });
 
-    if (!isEditing && matchedGoal && creditGoalOnSave && onCreditGoal) {
-      onCreditGoal(matchedGoal.id, parsedAmount);
+    if (canSaveNewContactToCircle && saveToCircle && onAddTrustedContact) {
+      onAddTrustedContact(cleanForWhom);
+    }
+
+    if (!isEditing && splitType !== 'for_others' && matchedGoal && creditGoalOnSave && onCreditGoal) {
+      onCreditGoal(matchedGoal.id, roundedAmount);
     }
 
     onClose();
@@ -169,6 +240,17 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       label: 'Personalizzata %',
       active: splitType === 'custom',
       onSelect: () => setSplitType('custom'),
+    },
+    {
+      id: 'for_others',
+      label: 'Per altri',
+      active: splitType === 'for_others',
+      onSelect: () => {
+        setSplitType('for_others');
+        if (!isEditing) {
+          setTripId('');
+        }
+      },
     },
   ];
 
@@ -356,7 +438,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           )}
 
           {/* Collegamento automatico all'obiettivo selezionato */}
-          {!isEditing && matchedGoal && (
+          {!isEditing && splitType !== 'for_others' && matchedGoal && (
             <label className="ds-subcard p-3 flex items-start gap-2.5 text-xs cursor-pointer border border-orange-500/25">
               <input
                 type="checkbox"
@@ -392,7 +474,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             <label className="block text-xs font-semibold text-stone-700 mb-1.5">
               Ripartizione della Spesa
             </label>
-            <div className="grid grid-cols-1 min-[400px]:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {splitOptions.map((opt) => (
                 <button
                   key={opt.id}
@@ -428,6 +510,165 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   onChange={(e) => setCustomRatio(parseInt(e.target.value, 10))}
                   className="w-full accent-orange-600"
                 />
+              </div>
+            )}
+
+            {splitType === 'for_others' && (
+              <div className="ds-subcard mt-3 p-3 space-y-3">
+                <p className="text-[11px] text-stone-500 leading-relaxed">
+                  Esclusa da budget, grafici e saldo di coppia. Rimane nello storico finché vuoi.
+                </p>
+
+                <div className="space-y-2">
+                  <label
+                    htmlFor="expense-for-whom-input"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    Per chi è la spesa? (Cerchia fidata)
+                  </label>
+
+                  {trustedContacts.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {trustedContacts.map((contact) => {
+                        const isSelected =
+                          cleanForWhom.toLowerCase() === contact.trim().toLowerCase();
+                        return (
+                          <button
+                            key={contact}
+                            type="button"
+                            onClick={() => setForWhom(isSelected ? '' : contact)}
+                            className={`min-h-8 px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'border-orange-500 bg-orange-500/12 text-orange-800'
+                                : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3 h-3 shrink-0" />}
+                            <span>{contact}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <input
+                    id="expense-for-whom-input"
+                    type="text"
+                    maxLength={60}
+                    placeholder="Es. Mamma, Papà, Marco..."
+                    value={forWhom}
+                    onChange={(e) => setForWhom(e.target.value)}
+                    className="ds-input w-full min-h-10 px-3 py-2 text-xs"
+                  />
+
+                  {canSaveNewContactToCircle && onAddTrustedContact && (
+                    <label className="flex items-center gap-2 text-[11px] text-stone-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={saveToCircle}
+                        onChange={(e) => setSaveToCircle(e.target.checked)}
+                        className="accent-orange-600 rounded"
+                      />
+                      <UserPlus className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                      <span>
+                        Salva <strong>«{cleanForWhom}»</strong> nella cerchia fidata
+                      </span>
+                    </label>
+                  )}
+                </div>
+
+                <div className="space-y-2 pt-1 border-t border-stone-200/70">
+                  <span className="block text-xs font-semibold text-stone-700">
+                    Stato restituzione
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Stato restituzione spesa per altri"
+                    className="ds-nav-track grid grid-cols-3 gap-1 p-1 rounded-xl border border-stone-200/70 text-xs font-semibold"
+                  >
+                    {(
+                      [
+                        { id: 'pending', label: 'In attesa' },
+                        { id: 'partial', label: 'Parziale' },
+                        { id: 'reimbursed', label: 'Restituita' },
+                      ] as Array<{ id: ReimbursementStatus; label: string }>
+                    ).map((opt) => {
+                      const active = reimbursementStatus === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setReimbursementStatus(opt.id);
+                            if (opt.id === 'reimbursed' && !reimbursedAt) {
+                              setReimbursedAt(new Date().toISOString().slice(0, 10));
+                            }
+                          }}
+                          className={`min-h-9 px-2 py-1 rounded-lg transition-all text-center cursor-pointer ${
+                            active
+                              ? 'ds-nav-pill-active text-stone-900 shadow-xs border border-stone-200/70'
+                              : 'text-stone-600 hover:text-stone-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {reimbursementStatus === 'partial' && (
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="expense-reimbursed-amount"
+                        className="block text-[11px] font-semibold text-stone-600"
+                      >
+                        Importo già restituito ({currency})
+                      </label>
+                      <input
+                        id="expense-reimbursed-amount"
+                        type="number"
+                        inputMode="decimal"
+                        min="0.01"
+                        step="0.01"
+                        max={parsedAmountNumeric > 0 ? parsedAmountNumeric : undefined}
+                        placeholder="es. 500.00"
+                        value={reimbursedAmountInput}
+                        onChange={(e) => setReimbursedAmountInput(e.target.value)}
+                        className="ds-input w-full min-h-10 px-3 py-2 text-xs font-mono"
+                      />
+                      {parsedAmountNumeric > 0 && (
+                        <p className="text-[11px] font-mono text-stone-500">
+                          Restano{' '}
+                          <strong className="text-stone-800">
+                            {formatCurrency(
+                              Math.max(0, parsedAmountNumeric - parsedPartialReimbursed),
+                              currency
+                            )}
+                          </strong>{' '}
+                          su {formatCurrency(parsedAmountNumeric, currency)}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {reimbursementStatus === 'reimbursed' && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="expense-reimbursed-at"
+                        className="block text-[11px] font-semibold text-stone-600"
+                      >
+                        Data restituzione
+                      </label>
+                      <input
+                        id="expense-reimbursed-at"
+                        type="date"
+                        value={reimbursedAt}
+                        onChange={(e) => setReimbursedAt(e.target.value)}
+                        className="ds-input w-full min-h-10 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>

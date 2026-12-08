@@ -112,6 +112,7 @@ export function computeMonthlyTrendSeries(
   let months: string[];
   if (filters.timeframe === 'all') {
     const validYms = expenses
+      .filter((e) => matchesSplitAndPayer(e, filters.splitFilter, payerFilter))
       .map((e) => parseIsoDateParts(e.date))
       .filter((p): p is IsoDateParts => p !== null)
       .map((p) => toYearMonth(p.year, p.month))
