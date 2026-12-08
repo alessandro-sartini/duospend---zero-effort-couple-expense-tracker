@@ -32,7 +32,7 @@ The interface opens in dark mode by default. Use the sun/moon control in the nav
    ```
 4. Verification commands:
    - `npm run lint` (`tsc --noEmit`)
-   - `npm test` (`vitest run` — 17 test files, 151 tests)
+   - `npm test` (`vitest run` — 18 test files, 154 tests)
    - `npm run build` (`vite build`)
 
 ---
@@ -95,4 +95,8 @@ cp .env.example .env && chmod 600 .env
 ## Backend Structure
 
 - `server.ts` starts `server/app.ts` (Express 4.21 + Helmet + `express-rate-limit` + JSON error middleware + `GET /api/health`).
-- Endpoints live in `server/routes/` (`auth`, `data`, `savings-challenges`, `ai`, `gmail`, `notifications`, `dev`), controllers in `server/controllers/`, business logic in `server/services/`, sanitizers/parsers/worker watchdog (`8s` timeout) in `server/utils/`, and WAL-mode `node:sqlite` persistence + additive migrations in `server/database.ts`.
+- Endpoints live in `server/routes/` (`auth`, `data`, `savings-challenges`, `ai`, `gmail`, `notifications`, `dev`), controllers in `server/controllers/`, and business logic in `server/services/`.
+- All AI prompts, shared category lists, anti-injection guardrails, and Gemini `responseSchema` definitions are centralized in `server/prompts/` (`shared.ts`, `notifications.prompts.ts`, `gmail.prompts.ts`, `ai.prompts.ts`).
+- Notification ingestion is split cleanly under `server/services/notifications/` (`types.ts`, `normalizer.ts`, `dedup-and-persist.ts`) orchestrated by `server/services/notification.service.ts`.
+- Input/record sanitizers live in `server/sanitizers/` (`text-and-security.ts`, `image-validation.ts`, `records.ts`, `challenges.ts`) and are re-exported via `server/utils/sanitizers.ts` and `server/utils/security.ts` alongside fallback parsers and worker watchdog (`8s` timeout).
+- WAL-mode `node:sqlite` persistence and additive migrations live in `server/database.ts`.
