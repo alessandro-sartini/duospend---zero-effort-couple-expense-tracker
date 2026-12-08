@@ -22,7 +22,7 @@
 │                   CLIENT LAYER (Installable Chrome PWA)                    │
 │                                                                            │
 │  - React 19 SPA + Vite 8 + Tailwind CSS v4 (dark-mode default, CSS tokens) │
-│  - Service Worker (public/sw.js, shell cache 'duospend-shell-v11')         │
+│  - Service Worker (public/sw.js, shell cache 'duospend-shell-v12')         │
 │  - Installable Manifest (display: standalone, shortcuts, share_target GET) │
 │  - Mobile UX & Accessibility: bottom sheets, Android hybrid swipe rows +  │
 │    RowActionMenu (⋮) + UndoToast, preserved zoom, safe-area insets,        │
@@ -89,7 +89,7 @@
 ### Chrome PWA Capabilities
 - **Installability & Manifest (`public/manifest.webmanifest`)**: `id: "/"`, `display: "standalone"` with `"minimal-ui"` fallback, `orientation: "any"`, `prefer_related_applications: false`, `192x192` / `512x512` / maskable icons, 4 launcher shortcuts (`/?action=add-expense`, `/?action=paste-notification`, `/?action=scan-receipt`, `/saldo`), and Android Chrome `share_target` (`GET /?title=&text=&url=`).
 - **Service Worker & Cache Headers (`public/sw.js` & `server/app.ts`)**:
-  - `CACHE_NAME = 'duospend-shell-v11'`, registered with `updateViaCache: 'none'`.
+  - `CACHE_NAME = 'duospend-shell-v12'`, registered with `updateViaCache: 'none'` and `initPwaAutoUpdate` forced reload on mobile standalone updates.
   - `/sw.js`, `/index.html`, and `/manifest.webmanifest` are served with `Cache-Control: no-cache, no-store, must-revalidate` (and `application/manifest+json; charset=utf-8` for the manifest) so browser update checks always observe new deployments promptly.
   - `/manifest.webmanifest` uses network-first in the Service Worker; `/assets/*` are served with `Cache-Control: public, max-age=31536000, immutable`.
   - Navigation (`request.mode === 'navigate'`) uses network-first and refreshes `/index.html` cleanly in cache only for clean non-query navigation requests; `/api/*` responses (including `/api/savings-challenges*`) are bypassed and never stored in Cache Storage.

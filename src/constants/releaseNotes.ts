@@ -19,6 +19,53 @@ export interface ReleaseNoteEntry {
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.3.1',
+    date: '8 dicembre 2026',
+    headline: 'Aggiornamento automatico forzato su PWA mobile e rilascio v1.3',
+    summary:
+      'La PWA installata da manifest su smartphone ora rileva e applica automaticamente ogni nuova versione al ritorno in primo piano o con pull-to-refresh, mostrando questo riepilogo al primo accesso.',
+    sections: [
+      {
+        id: 'features',
+        label: 'Aggiornamenti PWA Mobile',
+        items: [
+          {
+            title: 'Aggiornamento automatico forzato su smartphone',
+            description:
+              'Ricaricamento automatico su cambio Service Worker (controllerchange), controllo versione su /api/health al ritorno in primo piano, ripristino da BFCache, pull-to-refresh e recupero automatico dei chunk JS obsoleti.',
+          },
+          {
+            title: 'Riepilogo novità post-aggiornamento',
+            description:
+              'Al primo accesso dopo ogni rilascio compare una sola volta questa schermata chiara con tutte le modifiche; puoi riaprirla quando vuoi da Profilo & Sicurezza.',
+          },
+        ],
+      },
+      {
+        id: 'notifications',
+        label: 'Notifiche Android & MacroDroid (incluso da v1.3.0)',
+        items: [
+          {
+            title: 'Parser JSON tollerante e coda sempre sbloccata',
+            description:
+              'Gli a-capo fisici inviati da MacroDroid vengono normalizzati automaticamente; eventuali payload autenticati vuoti o corrotti ricevono 200 OK evitando blocchi sui messaggi successivi.',
+          },
+        ],
+      },
+      {
+        id: 'security',
+        label: 'Sicurezza & Cache PWA',
+        items: [
+          {
+            title: 'Limite 32 KB, anti-prompt-injection e Service Worker v12',
+            description:
+              'Limite dedicato di 32 KB sulle notifiche, filtro prompt-injection esteso in italiano, navigazione HTML e manifest sempre no-store e nuova cache statica duospend-shell-v12.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     version: '1.3.0',
     date: '8 dicembre 2026',
     headline: 'Notifiche MacroDroid più robuste, sicurezza estesa e novità in-app',

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duospend-shell-v11';
+const CACHE_NAME = 'duospend-shell-v12';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -16,10 +16,20 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_URLS))
+      .then((cache) =>
+        cache.addAll(
+          APP_SHELL_URLS.map((url) => new Request(url, { cache: 'reload' }))
+        )
+      )
       .catch(() => {})
       .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -45,10 +55,10 @@ self.addEventListener('fetch', (event) => {
   // Sicurezza: non intercettare né salvare mai risposte /api/* o endpoint di autenticazione
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
 
-  // Manifest PWA: network-first per propagare rapidamente aggiornamenti su Android
+  // Manifest PWA: network-first con no-store per propagare rapidamente aggiornamenti su Android
   if (url.pathname === '/manifest.webmanifest') {
     event.respondWith(
-      fetch(request)
+      fetch(request.url, { cache: 'no-store', credentials: 'same-origin' })
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();
@@ -71,10 +81,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigazione HTML (incluse chiamate Share Target /?text=...): network-first, mai caching della query
+  // Navigazione HTML (incluse chiamate Share Target /?text=...): network-first con no-store, mai caching della query
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request.url, { cache: 'no-store', credentials: 'same-origin' })
         .then((response) => {
           if (response && response.ok && response.type === 'basic' && !url.search) {
             const copy = response.clone();

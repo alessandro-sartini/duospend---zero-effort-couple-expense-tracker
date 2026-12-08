@@ -4,6 +4,13 @@ Tutte le modifiche rilevanti a **DuoSpend** sono documentate in questo file seco
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-08
+
+### Fixed
+- Risolto il mancato ricaricamento automatico delle nuove versioni nella PWA standalone Android (installata tramite `manifest.webmanifest`): aggiunto `src/services/pwa-update.ts` con controllo versione su `/api/health` (`cache: 'no-store'`) all’avvio, al ritorno in primo piano (`visibilitychange`, `pageshow`, `online`) e sul pull-to-refresh, attivazione immediata del nuovo Service Worker (`SKIP_WAITING` + `controllerchange`), purge selettivo delle cache statiche `duospend-shell-*` con protezione anti-loop (cooldown 60s) e auto-reload su `vite:preloadError`.
+- Aggiornato `public/sw.js` (`duospend-shell-v12`) per usare `cache: 'reload'` in fase `install`, `cache: 'no-store'` sulle richieste `navigate` e `/manifest.webmanifest`, e ascolto messaggi `SKIP_WAITING` (mantenendo `/api/*` sempre escluso dalla cache).
+- Esportati automaticamente `APP_BUILD_SHA` e `APP_BUILD_TIME` in `deploy.sh` prima di `docker compose up -d --build` così client e `/api/health` condividono lo stesso SHA di build.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

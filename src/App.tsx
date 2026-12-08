@@ -20,6 +20,7 @@ import {
   saveLastSeenAppVersion,
 } from './services/storage';
 import { APP_VERSION } from './services/version';
+import { checkForPwaUpdate } from './services/pwa-update';
 import { shouldShowWhatsNewModal } from './constants/releaseNotes';
 import { getAuthConfig } from './services/auth';
 import { FullScreenLoader } from './components/ui/Loader';
@@ -535,7 +536,10 @@ export default function App() {
       <PullToRefreshBanner
         isRefreshing={isSyncingData}
         disabled={isAnyModalOpen}
-        onRefresh={handleRefreshData}
+        onRefresh={() => {
+          void checkForPwaUpdate(true);
+          return handleRefreshData();
+        }}
       />
 
       <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-10 pt-4 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] lg:pt-8 lg:pb-12">

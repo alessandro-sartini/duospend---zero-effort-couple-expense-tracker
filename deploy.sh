@@ -25,7 +25,17 @@ fi
 
 chmod 600 .env
 
-echo "==> Build e avvio isolato del container duospend_app..."
+if [ -z "${APP_BUILD_SHA:-}" ]; then
+  if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    APP_BUILD_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+  else
+    APP_BUILD_SHA="unknown"
+  fi
+fi
+export APP_BUILD_SHA
+export APP_BUILD_TIME="${APP_BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+
+echo "==> Build e avvio isolato del container duospend_app (${APP_BUILD_SHA})..."
 docker compose up -d --build
 
 echo "==> Verifica container attivo:"

@@ -29,6 +29,14 @@ import {
 } from '../src/services/gmail-scan-history';
 import type { CoupleProfile, Expense, Settlement } from '../src/types';
 import {
+  canTriggerForcedPwaReload,
+  checkServerVersionAndForceUpdate,
+  isClientBundleOutdated,
+  PWA_RELOAD_COOLDOWN_MS,
+  recordForcedPwaReload,
+  resetPwaUpdateStateForTests,
+} from '../src/services/pwa-update';
+import {
   getOverlayHistorySnapshot,
   pushAppRouteHistory,
   registerOverlayHistory,
@@ -315,10 +323,12 @@ describe('Gesti swipe ibridi Android, menu ⋮, UndoToast e PWA', () => {
 
     it('preserva regole sicurezza Service Worker, zoom in index.html, updateViaCache e header server', () => {
       const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
-      expect(swSource).toContain("const CACHE_NAME = 'duospend-shell-v11'");
+      expect(swSource).toContain("const CACHE_NAME = 'duospend-shell-v12'");
       expect(swSource).toContain("url.pathname.startsWith('/api/')");
       expect(swSource).toContain("url.pathname === '/manifest.webmanifest'");
       expect(swSource).toContain('!url.search');
+      expect(swSource).toContain('SKIP_WAITING');
+      expect(swSource).toContain("cache: 'no-store'");
 
       const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
       expect(indexHtml).toContain('/manifest.webmanifest?v=4');
@@ -861,6 +871,117 @@ describe('Gesti swipe ibridi Android, menu ⋮, UndoToast e PWA', () => {
           todayIso: '2026-11-22',
         })
       ).toBeNull();
+    });
+  });
+
+  describe('Aggiornamento automatico forzato PWA mobile (src/services/pwa-update.ts)', () => {
+    it('rileva mismatch di versione SemVer o SHA reale ignorando placeholder local/unknown', () => {
+      expect(
+        isClientBundleOutdated(
+          { version: '1.3.0', buildSha: 'local' },
+          { version: '1.3.1', buildSha: 'unknown' }
+        )
+      ).toBe(true);
+
+      expect(
+        isClientBundleOutdated(
+          { version: '1.3.1', buildSha: 'a1b2c3d' },
+          { version: '1.3.1', buildSha: 'd4e5f6a' }
+        )
+      ).toBe(true);
+
+      expect(
+        isClientBundleOutdated(
+          { version: '1.3.1', buildSha: 'local' },
+          { version: '1.3.1', buildSha: 'unknown' }
+        )
+      ).toBe(false);
+
+      expect(
+        isClientBundleOutdated(
+          { version: '1.3.1', buildSha: 'a1b2c3d' },
+          { version: '1.3.1', buildSha: 'a1b2c3d' }
+        )
+      ).toBe(false);
+    });
+
+    it('blocca reload duplicati entro il cooldown anti-loop ma consente una versione più nuova', () => {
+      resetPwaUpdateStateForTests();
+      const mem = new Map<string, string>();
+      vi.stubGlobal('sessionStorage', {
+        getItem: (k: string) => mem.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          mem.set(k, v);
+        },
+        removeItem: (k: string) => {
+          mem.delete(k);
+        },
+      });
+
+      const t0 = 1_700_000_000_000;
+      expect(canTriggerForcedPwaReload('1.3.1@a1b2c3d', t0)).toBe(true);
+      recordForcedPwaReload('1.3.1@a1b2c3d', t0);
+
+      expect(canTriggerForcedPwaReload('1.3.1@a1b2c3d', t0 + 5_000)).toBe(false);
+      expect(canTriggerForcedPwaReload('1.3.2@e9f0a1b', t0 + 5_000)).toBe(true);
+      expect(canTriggerForcedPwaReload('1.3.1@a1b2c3d', t0 + PWA_RELOAD_COOLDOWN_MS + 1)).toBe(
+        true
+      );
+    });
+
+    it('interroga /api/health con cache no-store e forza il reload una sola volta se il server è aggiornato', async () => {
+      resetPwaUpdateStateForTests();
+      const mem = new Map<string, string>();
+      vi.stubGlobal('sessionStorage', {
+        getItem: (k: string) => mem.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          mem.set(k, v);
+        },
+      });
+
+      const deletedCaches: string[] = [];
+      vi.stubGlobal('caches', {
+        keys: async () => ['duospend-shell-v11', 'other-cache'],
+        delete: async (key: string) => {
+          deletedCaches.push(key);
+          return true;
+        },
+      });
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ status: 'ok', version: '1.3.1', buildSha: 'abc1234' }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const reloadMock = vi.fn();
+      const reloaded = await checkServerVersionAndForceUpdate({
+        force: true,
+        clientVersion: '1.3.0',
+        clientBuildSha: '0001111',
+        nowMs: 1_700_000_000_000,
+        onReload: reloadMock,
+      });
+
+      expect(reloaded).toBe(true);
+      expect(fetchMock).toHaveBeenCalledWith('/api/health', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      expect(deletedCaches).toEqual(['duospend-shell-v11']);
+      expect(reloadMock).toHaveBeenCalledTimes(1);
+
+      // Chiamata successiva sulla stessa target version non deve andare in loop
+      const reloadedAgain = await checkServerVersionAndForceUpdate({
+        force: true,
+        clientVersion: '1.3.0',
+        clientBuildSha: '0001111',
+        nowMs: 1_700_000_005_000,
+        onReload: reloadMock,
+      });
+      expect(reloadedAgain).toBe(false);
+      expect(reloadMock).toHaveBeenCalledTimes(1);
     });
   });
 });
