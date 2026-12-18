@@ -2,7 +2,7 @@
 
 ## Scope
 
-DuoSpend is a React 19, Vite 8, Express 4 and Node.js 22 SQLite personal-finance PWA for couples. Treat it as an installable Chrome PWA, not as a native APK.
+DuoSpend is a React 19, Vite 8, Express 4 and Node.js 24 LTS SQLite personal-finance PWA for couples. Treat it as an installable Chrome PWA, not as a native APK.
 
 ## Architecture rules
 

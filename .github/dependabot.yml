@@ -1,3 +1,5 @@
+# Dependabot gestisce solo aggiornamenti npm minor/patch sicuri (semver-major ignorati).
+# Docker resta sul tag major LTS di Node.js (node:24-alpine, mai latest/Current), aggiornato via `docker compose build --pull`.
 version: 2
 updates:
   - package-ecosystem: "npm"

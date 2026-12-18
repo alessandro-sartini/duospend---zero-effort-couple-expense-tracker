@@ -1,10 +1,15 @@
+# Politica permanente LTS: usare ESCLUSIVAMENTE tag major LTS di Node.js (es. node:24-alpine,
+# mai node:latest, Current, alpha/beta/rc o singole patch fisse).
+# Ricostruire sempre con `docker compose build --pull && docker compose up -d` per ricevere
+# automaticamente le patch di sicurezza della linea LTS (minimo >= 24.24.0).
+
 # Stage 1: Build frontend React/Vite
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY . .
 
@@ -17,8 +22,8 @@ ENV VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID} \
 
 RUN npm run build
 
-# Stage 2: Runtime di produzione Node.js 22 + SQLite nativo
-FROM node:22-alpine AS runner
+# Stage 2: Runtime di produzione Node.js 24 LTS + SQLite nativo
+FROM node:24-alpine AS runner
 
 WORKDIR /app
 
@@ -33,7 +38,7 @@ ENV NODE_ENV=production \
     APP_BUILD_TIME=${APP_BUILD_TIME}
 
 COPY package*.json ./
-RUN npm install --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.ts ./server.ts

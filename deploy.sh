@@ -35,8 +35,9 @@ fi
 export APP_BUILD_SHA
 export APP_BUILD_TIME="${APP_BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 
-echo "==> Build e avvio isolato del container duospend_app (${APP_BUILD_SHA})..."
-docker compose up -d --build
+echo "==> Build (--pull immagine base Node LTS) e avvio isolato del container duospend_app (${APP_BUILD_SHA})..."
+docker compose build --pull
+docker compose up -d
 
 echo "==> Verifica container attivo:"
 docker ps --filter "name=duospend_app"

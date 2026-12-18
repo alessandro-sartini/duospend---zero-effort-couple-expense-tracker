@@ -4,7 +4,7 @@
 
 # DuoSpend — Zero-Effort Couple Expense Tracker
 
-DuoSpend is an installable Chrome PWA and personal-finance tracker for couples, built with React 19, Vite 8, Express 4.21, Gemini AI, Google OAuth 2.0, and Node.js 22 built-in SQLite (`node:sqlite`).
+DuoSpend is an installable Chrome PWA and personal-finance tracker for couples, built with React 19, Vite 8, Express 4.21, Gemini AI, Google OAuth 2.0, and Node.js 24 LTS built-in SQLite (`node:sqlite`).
 
 The interface opens in dark mode by default. Use the sun/moon control in the navigation bar to switch themes; your preference is saved on the current device. Shared theme tokens and component styles live under `src/styles/`.
 
@@ -19,7 +19,7 @@ The interface opens in dark mode by default. Use the sun/moon control in the nav
 
 ## Run Locally
 
-**Prerequisites:** **Node.js 22+** (required for built-in `node:sqlite`) or **Docker**.
+**Prerequisites:** **Node.js 24 LTS** (`>= 24.24.0`, required for built-in `node:sqlite` and aligned with `.nvmrc`) or **Docker**.
 
 1. Install dependencies:
    ```bash
@@ -39,7 +39,9 @@ The interface opens in dark mode by default. Use the sun/moon control in the nav
 
 ## Deploy with Docker & Rollback (Ubuntu Server 24.04 LTS)
 
-A multi-stage `Dockerfile` (`node:22-alpine`, non-root user `1000:1000`), `.dockerignore`, `docker-compose.yml`, and `deploy.sh` are included for isolated production deployment:
+A multi-stage `Dockerfile` (`node:24-alpine`, non-root user `1000:1000`), `.dockerignore`, `docker-compose.yml`, and `deploy.sh` are included for isolated production deployment:
+
+- **Solo versioni LTS (regola permanente):** runtime and Docker base images must use exclusively Node.js LTS major tags (`node:24-alpine`, EOL 30 April 2028; never `latest`, `Current`, `alpha`/`beta`/`rc`, or frozen patch tags) and must always be rebuilt with `docker compose build --pull && docker compose up -d` (automated in `./deploy.sh`) so security patches are applied on every rebuild.
 
 - SQLite database persists on the host at `./data/duospend.sqlite` (`DB_PATH=/app/data/duospend.sqlite`, `PRAGMA journal_mode = WAL;`).
 - Container binds strictly to `127.0.0.1:3000:3000` (reached via Cloudflare Tunnel / Tailscale, never exposed directly to LAN) with healthcheck at `GET /api/health`.
@@ -49,19 +51,19 @@ A multi-stage `Dockerfile` (`node:22-alpine`, non-root user `1000:1000`), `.dock
 cp .env.example .env && chmod 600 .env
 # Populate VITE_GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GEMINI_API_KEY, DUOSPEND_WEBHOOK_SECRET
 ./deploy.sh
-# or: docker compose up -d --build
+# or: docker compose build --pull && docker compose up -d
 ```
 
 **Rollback Procedure:**
 1. Always snapshot `./data/duospend.sqlite` (and `-wal`/`-shm` if container is running, or stop container cleanly first with `docker compose down`) before upgrading.
-2. To roll back code: check out the previous Git commit/tag (`git checkout <previous-commit-or-tag>`) and rebuild with `docker compose up -d --build`.
+2. To roll back code: check out the previous Git commit/tag (`git checkout <previous-commit-or-tag>`) and rebuild with `docker compose build --pull && docker compose up -d`.
 3. To restore database state: stop the container (`docker compose down`), restore the backed-up `duospend.sqlite` with `1000:1000` ownership, and restart (`docker compose up -d`).
 
 ---
 
 ## CI & Dependency Updates
 
-- **CI Build Check (`.github/workflows/ci.yml`):** Runs automatically on every `pull_request` and `push` to `main` on `ubuntu-latest` with Node.js `22`, executing `npm ci` and `npm run build` (matching the production Docker build).
+- **CI Build Check (`.github/workflows/ci.yml`):** Runs automatically on every `pull_request` and `push` to `main` on `ubuntu-latest` with Node.js `24` LTS, executing `npm ci` and `npm run build` (matching the production Docker build).
 - **Dependabot (`.github/dependabot.yml`):** Runs weekly every Monday at `08:00` (`Europe/Rome`), groups `npm` `minor` and `patch` updates into a single `safe-minor-and-patch` PR (`open-pull-requests-limit: 3`), and ignores `version-update:semver-major` updates.
 
 ---

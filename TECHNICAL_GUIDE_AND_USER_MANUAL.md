@@ -4,7 +4,7 @@
 
 ## 1. Executive Summary
 
-**DuoSpend** is a full-stack React 19 + Vite 8 + Express 4.21 + Node.js 22 SQLite personal-finance Progressive Web App (PWA) designed specifically for couples. It installs and runs as a **Chrome PWA** on Android and desktop browsers—not as a native APK—and provides four low-friction ingestion channels:
+**DuoSpend** is a full-stack React 19 + Vite 8 + Express 4.21 + Node.js 24 LTS SQLite personal-finance Progressive Web App (PWA) designed specifically for couples. It installs and runs as a **Chrome PWA** on Android and desktop browsers—not as a native APK—and provides four low-friction ingestion channels:
 
 1. **Android Notification Paste, Web Share Target & Webhook Ingestion** (`POST /api/notifications/ingest`, `/api/notifications/parse-history`, and `manifest.webmanifest` `share_target`).
 2. **Direct Gmail Receipt Synchronization** (Google OAuth 2.0 `gmail.readonly`, 30-message batch pagination, 30-day per-account SQLite scan cache).
@@ -33,7 +33,7 @@
                                    │ HTTPS / Same-Origin API (HttpOnly Cookie)
                                    ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
-│             SERVER LAYER (Node.js 22+ / Docker + Express 4.21)             │
+│             SERVER LAYER (Node.js 24 LTS / Docker + Express 4.21)            │
 │                                                                            │
 │  - Helmet CSP (scriptSrcAttr: 'none', HSTS in prod), CORS/Origin/Referer & │
 │    Sec-Fetch-Site CSRF guards, path-traversal blocker, JSON error handler  │
@@ -79,7 +79,7 @@
 ```
 
 ### Runtime & Dependencies Summary
-- **Server / Persistence**: `express` (`^4.21.2`), Node.js 22 built-in `node:sqlite` (`PRAGMA journal_mode = WAL;`), `helmet` (`^8.3.0`), `express-rate-limit` (`^8.7.4`), `dotenv` (`^17.2.3`), `@google/genai` (`^3.2.0`), `tsx` (`^4.21.0`).
+- **Server / Persistence**: `express` (`^4.21.2`), Node.js 24 LTS built-in `node:sqlite` (`PRAGMA journal_mode = WAL;`), `helmet` (`^8.3.0`), `express-rate-limit` (`^8.7.4`), `dotenv` (`^17.2.3`), `@google/genai` (`^3.2.0`), `tsx` (`^4.21.0`).
 - **Frontend**: `react` / `react-dom` (`^19.0.1`), `vite` (`^8.3.8`), `tailwindcss` / `@tailwindcss/vite` (`^4.3.5`), `lucide-react` (`^0.546.0`), `motion` (`^12.23.24`), `typescript` (`^7.0.2`).
 
 ---
@@ -178,13 +178,14 @@
   cp .env.example .env && chmod 600 .env
   ./deploy.sh
   ```
-  (`deploy.sh` sets `1000:1000` ownership on `${HOME}/duospend/data`, enforces `chmod 600 .env`, runs `docker compose up -d --build`, and probes `http://127.0.0.1:3000/api/health`.)
+  (`deploy.sh` sets `1000:1000` ownership on `${HOME}/duospend/data`, enforces `chmod 600 .env`, runs `docker compose build --pull` followed by `docker compose up -d`, and probes `http://127.0.0.1:3000/api/health`.)
+- **LTS-only Runtime Policy (Permanent)**: Use exclusively Node.js LTS major tags (`node:24-alpine`, minimum `>= 24.24.0`, never `latest`, `Current`, `alpha`/`beta`/`rc`, or frozen patch tags) and always rebuild with `docker compose build --pull` to pull security patches automatically.
 - **Rollback**:
   1. **Code/Container Rollback**:
      ```bash
      cp ./data/duospend.sqlite "./data/duospend.sqlite.bak-$(date +%F-%H%M%S)"
      git checkout <previous-known-good-commit>
-     docker compose up -d --build
+     docker compose build --pull && docker compose up -d
      ```
   2. **Database Restore Rollback**:
      ```bash
@@ -196,7 +197,7 @@
      ```
 
 ### CI & Automated Dependency Maintenance
-- **GitHub Actions Build Check (`.github/workflows/ci.yml`)**: Runs the **CI Build Check** job on `ubuntu-latest` with Node.js `22` (`actions/checkout@v4`, `actions/setup-node@v4` with `npm` cache) on every `pull_request` and `push` to `main`, executing `npm ci` and `npm run build` to match the Docker build stage.
+- **GitHub Actions Build Check (`.github/workflows/ci.yml`)**: Runs the **CI Build Check** job on `ubuntu-latest` with Node.js `24` LTS (`actions/checkout@v4`, `actions/setup-node@v4` with `npm` cache) on every `pull_request` and `push` to `main`, executing `npm ci` and `npm run build` to match the Docker build stage.
 - **Dependabot (`.github/dependabot.yml`)**: Schedules weekly `npm` dependency checks every Monday at `08:00` (`Europe/Rome`), groups all `minor` and `patch` updates into a single `safe-minor-and-patch` pull request (`open-pull-requests-limit: 3`), and ignores `version-update:semver-major` updates.
 
 ---
